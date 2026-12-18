@@ -1,0 +1,54 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 0.1"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check version matches build.gradle.kts and notes
+        run: |
+          V="${{ inputs.version }}"
+          grep -q "versionName = \"$V\"" app/build.gradle.kts
+          test -f "rilis/FMM_Mania-v$V.md"
+      - name: Build APK
+        env:
+          KEYSTORE_B64: ${{ secrets.FMM_KEYSTORE_BASE64 }}
+          FMM_KEYSTORE_PASSWORD: ${{ secrets.FMM_KEYSTORE_PASSWORD }}
+          FMM_KEY_ALIAS: ${{ secrets.FMM_KEY_ALIAS }}
+          FMM_KEY_PASSWORD: ${{ secrets.FMM_KEY_PASSWORD }}
+        run: |
+          V="${{ inputs.version }}"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export FMM_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+            ./gradlew --no-daemon testDebugUnitTest assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "FMM_Mania-v$V.apk"
+          else
+            echo "No signing secrets: releasing the debug-signed APK"
+            ./gradlew --no-daemon testDebugUnitTest assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "FMM_Mania-v$V.apk"
+          fi
+      - name: Create Pre-Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ inputs.version }}"
+          gh release create "FMM_Mania-v$V" "FMM_Mania-v$V.apk" \
+            --prerelease \
+            --title "FMM Mania v$V" \
+            --notes-file "rilis/FMM_Mania-v$V.md" \
+            --target "${{ github.sha }}"

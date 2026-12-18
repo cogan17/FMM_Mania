@@ -1,0 +1,109 @@
+package com.cogan.fmmmania.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Tests run against the owner's real saves, which are never committed.
+ * Set FMM_SAVES to a folder containing:
+ *   A.dat  - original save (Transfer Budget 141,876,000)
+ *   C.dat  - Transfer Budget changed to 17,742,000 (stored 17,741,576)
+ *   S2.dat .. S5.dat - Dubravka edited through the In-Game Editor
+ */
+class SaveFileTest {
+
+    private val dir = File(System.getProperty("fmm.saves") ?: "")
+
+    private fun load(name: String): SaveFile {
+        val f = File(dir, name)
+        assumeTrue("save $name not available", f.isFile)
+        return SaveFile(f.readBytes())
+    }
+
+    private fun dubravka(s: SaveFile) = s.players.single { it.name == "Martin Dubravka" }
+
+    @Test
+    fun readsTitleAndTables() {
+        val s = load("C.dat")
+        assertEquals("1/7/19 - Reza Cogan (Newcastle)", s.title)
+        assertTrue(s.personCount > 10000)
+        assertTrue(s.attrCount > 10000)
+        val newcastle = s.players.filter { it.club == "Newcastle" }
+        assertTrue("squad size ${newcastle.size}", newcastle.size >= 30)
+        val d = dubravka(s)
+        assertEquals(14, d.birthDayOfYear)
+        assertEquals(1989, d.birthYear)
+        assertEquals(9468, d.attrIndex)
+    }
+
+    /** Values read from the in-game profile screenshots sent by the owner. */
+    @Test
+    fun attributesMatchScreenshots() {
+        val expected = mapOf(
+            // Pace, Strength, Stamina, Technique, Aggression, Leadership, Agility, Teamwork
+            "C.dat" to listOf(10, 12, 10, 10, 9, 13, 12, 11),
+            "S2.dat" to listOf(10, 12, 10, 10, 9, 13, 12, 15),
+            "S3.dat" to listOf(17, 20, 15, 10, 12, 15, 20, 15),
+            "S4.dat" to listOf(19, 20, 18, 15, 16, 18, 17, 16),
+            "S5.dat" to listOf(20, 12, 20, 10, 10, 14, 20, 14),
+        )
+        for ((file, values) in expected) {
+            val s = load(file)
+            val d = dubravka(s)
+            val actual = Attribute.values().map { s.getAttribute(d, it) }
+            assertEquals(file, values, actual)
+        }
+    }
+
+    @Test
+    fun transferBudgetMatchesScreens() {
+        val a = load("A.dat")
+        val fa = a.findTransferBudget(141_876_000)
+        assertEquals(1, fa.size)
+        assertEquals(141_876_000L, fa[0].value)
+
+        val c = load("C.dat")
+        val fc = c.findTransferBudget(17_742_000)
+        assertEquals(1, fc.size)
+        assertEquals(17_741_576L, fc[0].value)
+        assertEquals(fa[0].offset - 3, fc[0].offset)
+    }
+
+    @Test
+    fun editTransferBudgetChangesOnlyThatField() {
+        val c = load("C.dat")
+        val original = c.bytes.copyOf()
+        val f = c.findTransferBudget(17_742_000).single()
+        c.setMoney(f, 999_000_000)
+        val reread = SaveFile(c.bytes.copyOf())
+        assertEquals(999_000_000L, reread.readMoney(f.offset))
+        assertEquals(1, reread.findTransferBudget(999_000_000).size)
+        assertOnlyChanged(original, c.bytes, f.offset until f.offset + 8)
+    }
+
+    @Test
+    fun editAttributesChangesOnlyThoseBytes() {
+        val s = load("C.dat")
+        val original = s.bytes.copyOf()
+        val d = dubravka(s)
+        val base = s.attrOffset(d)
+        val newValues = Attribute.values().mapIndexed { i, a -> a to (i + 3) }.toMap()
+        for ((a, v) in newValues) s.setAttribute(d, a, v)
+        val reread = SaveFile(s.bytes.copyOf())
+        val d2 = dubravka(reread)
+        for ((a, v) in newValues) assertEquals(a.label, v, reread.getAttribute(d2, a))
+        val allowed = Attribute.values().flatMap { a -> a.slots.map { base + it } }.toSet()
+        assertOnlyChanged(original, s.bytes, allowed)
+    }
+
+    private fun assertOnlyChanged(before: ByteArray, after: ByteArray, allowed: Iterable<Int>) {
+        val ok = allowed.toSet()
+        assertEquals(before.size, after.size)
+        for (i in before.indices) {
+            if (before[i] != after[i]) assertTrue("unexpected change at $i", i in ok)
+        }
+    }
+}

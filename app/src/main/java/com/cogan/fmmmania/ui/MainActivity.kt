@@ -1,0 +1,423 @@
+package com.cogan.fmmmania.ui
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.NumberPicker
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import com.cogan.fmmmania.core.Attribute
+import com.cogan.fmmmania.core.PENDING_ATTRIBUTES
+import com.cogan.fmmmania.core.SaveFile
+import java.text.NumberFormat
+import java.util.Locale
+
+class MainActivity : Activity() {
+
+    private lateinit var content: FrameHolder
+    private lateinit var status: TextView
+    private lateinit var tabButtons: List<Button>
+    private var tab = 0
+    private var budgetField: SaveFile.MoneyField? = null
+    private val money = NumberFormat.getIntegerInstance(Locale.UK)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppLog.init(applicationContext)
+        AppLog.info("App start, version ${versionName()}")
+        buildUi()
+    }
+
+    // ------------------------------------------------------------------ layout
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        root.addView(TextView(this).apply {
+            text = "FMM Mania v${versionName()} (Pre-Release)"
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        status = TextView(this).apply { text = "No save loaded"; setPadding(0, dp(4), 0, dp(8)) }
+        root.addView(status)
+
+        val fileRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fileRow.addView(button("Open save") { openSave() }, weightParams())
+        fileRow.addView(button("Save as new file") { saveAs() }, weightParams())
+        root.addView(fileRow)
+
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabButtons = listOf("Club", "Players", "Log").mapIndexed { i, name ->
+            button(name) { showTab(i) }.also { tabs.addView(it, weightParams()) }
+        }
+        root.addView(tabs)
+
+        content = FrameHolder(this)
+        root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
+        updateStatus()
+        showTab(tab)
+    }
+
+    private fun showTab(i: Int) {
+        tab = i
+        tabButtons.forEachIndexed { k, b -> b.alpha = if (k == i) 1f else 0.6f }
+        content.set(
+            when (i) {
+                0 -> clubTab()
+                1 -> playersTab()
+                else -> logTab()
+            }
+        )
+    }
+
+    private fun updateStatus() {
+        val s = State.save
+        status.text = if (s == null) {
+            "No save loaded. Copy fm_save*.dat out of the FMM folder, open it here, save as a new file, copy it back."
+        } else {
+            val edited = if (State.dirty) " • unsaved changes" else ""
+            "${State.fileName}: ${s.title} • ${s.players.size} named players$edited"
+        }
+    }
+
+    // ------------------------------------------------------------------ club
+
+    private fun clubTab(): View {
+        val col = column()
+        val s = State.save
+        if (s == null) {
+            col.addView(text("Open a save first."))
+            return scroll(col)
+        }
+        col.addView(header("Transfer Budget"))
+        col.addView(text("Enter the Transfer Budget shown in game (Club Finances), e.g. 17742000. The game rounds to £1,000, so the app looks for the stored value near that number."))
+        val shown = numberInput("Shown in game (£)")
+        col.addView(shown)
+        val result = text("")
+        val newValue = numberInput("New Transfer Budget (£)")
+        val apply = button("Apply new budget") {
+            val f = budgetField ?: return@button
+            val v = newValue.text.toString().toLongOrNull()
+            if (v == null || v < 0 || v > SaveFile.MAX_MONEY) {
+                toast("Enter 0 - ${money.format(SaveFile.MAX_MONEY)}")
+                return@button
+            }
+            s.setMoney(f, v)
+            State.dirty = true
+            budgetField = f.copy(value = v)
+            AppLog.info("Transfer Budget at offset ${f.offset}: ${f.value} -> $v")
+            result.text = "Transfer Budget is now £${money.format(v)}. Use \"Save as new file\" to write it."
+            updateStatus()
+        }
+        apply.isEnabled = false
+        col.addView(button("Find") {
+            val v = shown.text.toString().toLongOrNull()
+            if (v == null) {
+                toast("Enter the amount shown in game")
+                return@button
+            }
+            val found = s.findTransferBudget(v)
+            AppLog.info("Find Transfer Budget near $v: ${found.size} match(es) ${found.map { "${it.offset}=${it.value}" }}")
+            when (found.size) {
+                0 -> {
+                    budgetField = null
+                    apply.isEnabled = false
+                    result.text = "Not found. Check the number on the Club Finances screen."
+                }
+                1 -> {
+                    budgetField = found[0]
+                    apply.isEnabled = true
+                    result.text = "Found: £${money.format(found[0].value)} (exact stored value)."
+                }
+                else -> {
+                    budgetField = null
+                    apply.isEnabled = false
+                    result.text = "${found.size} matches, cannot tell which one is your club. Please report this with the log."
+                }
+            }
+        })
+        col.addView(result)
+        col.addView(newValue)
+        col.addView(apply)
+        col.addView(text("\nClub balance and Wage Budget: not supported yet (not located in the save)."))
+        return scroll(col)
+    }
+
+    // ------------------------------------------------------------------ players
+
+    private fun playersTab(): View {
+        val col = column()
+        val s = State.save
+        if (s == null) {
+            col.addView(text("Open a save first."))
+            return col
+        }
+        val search = EditText(this).apply { hint = "Search name or club" }
+        col.addView(search)
+        val list = ListView(this)
+        val items = s.players
+        fun label(p: SaveFile.Player) = "${p.name}  •  ${p.club}  •  CA ${s.currentAbility(p)}"
+        val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items.map(::label).toMutableList())
+        var shownItems = items
+        list.adapter = adapter
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) {
+                val q = e.toString().trim().lowercase()
+                shownItems = if (q.isEmpty()) items else items.filter {
+                    it.name.lowercase().contains(q) || it.club.lowercase().contains(q)
+                }
+                adapter.clear()
+                adapter.addAll(shownItems.map(::label))
+            }
+        })
+        list.setOnItemClickListener { _, _, pos, _ -> editPlayer(shownItems[pos]) }
+        col.addView(text("Only players named in the save's name cache are listed (your squad and people in recent news)."))
+        col.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        return col
+    }
+
+    private fun editPlayer(p: SaveFile.Player) {
+        val s = State.save ?: return
+        val col = column()
+        val born = java.util.GregorianCalendar(p.birthYear, 0, 1).apply { add(java.util.Calendar.DAY_OF_YEAR, p.birthDayOfYear) }
+        val bornText = java.text.SimpleDateFormat("d/M/yyyy", Locale.UK).format(born.time)
+        col.addView(text("Born $bornText • Current Ability ${s.currentAbility(p)} • Potential ${s.potentialAbility(p)}"))
+        val pickers = LinkedHashMap<Attribute, NumberPicker>()
+        for (a in Attribute.values()) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val name = if (a.note.isEmpty()) a.label else "${a.label}\n(${a.note})"
+            row.addView(text(name), weightParams())
+            val picker = NumberPicker(this).apply {
+                minValue = 1
+                maxValue = 20
+                value = s.getAttribute(p, a).coerceIn(1, 20)
+                wrapSelectorWheel = false
+            }
+            pickers[a] = picker
+            row.addView(picker)
+            col.addView(row)
+        }
+        col.addView(text("\nNot editable yet (storage not decoded): ${PENDING_ATTRIBUTES.joinToString()}"))
+        AlertDialog.Builder(this)
+            .setTitle(p.name)
+            .setView(scroll(col))
+            .setPositiveButton("Apply") { _, _ ->
+                val changes = ArrayList<String>()
+                for ((a, picker) in pickers) {
+                    val old = s.getAttribute(p, a)
+                    if (old != picker.value) {
+                        s.setAttribute(p, a, picker.value)
+                        changes.add("${a.label} $old->${picker.value}")
+                    }
+                }
+                if (changes.isNotEmpty()) {
+                    State.dirty = true
+                    AppLog.info("Edit ${p.name} (attr #${p.attrIndex}): ${changes.joinToString()}")
+                    toast("Changed: ${changes.joinToString()}")
+                    updateStatus()
+                    showTab(1)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ log
+
+    private fun logTab(): View {
+        val col = column()
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(button("Refresh") { showTab(2) }, weightParams())
+        row.addView(button("Copy") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("FMM Mania log", AppLog.read()))
+            toast("Log copied")
+        }, weightParams())
+        row.addView(button("Share") {
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "FMM Mania ${versionName()} log")
+                putExtra(Intent.EXTRA_TEXT, AppLog.read())
+            }
+            startActivity(Intent.createChooser(i, "Share log"))
+        }, weightParams())
+        row.addView(button("Clear") { AppLog.clear(); showTab(2) }, weightParams())
+        col.addView(row)
+        val log = AppLog.read().ifEmpty { "(empty)" }
+        col.addView(scroll(TextView(this).apply {
+            text = log
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setTextIsSelectable(true)
+        }), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        return col
+    }
+
+    // ------------------------------------------------------------------ files
+
+    private fun openSave() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(i, REQ_OPEN)
+    }
+
+    private fun saveAs() {
+        if (State.save == null) {
+            toast("Open a save first")
+            return
+        }
+        val base = State.fileName.substringBeforeLast('.')
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/octet-stream"
+            putExtra(Intent.EXTRA_TITLE, "${base}_edited.dat")
+        }
+        startActivityForResult(i, REQ_SAVE)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQ_OPEN -> load(uri)
+            REQ_SAVE -> write(uri)
+        }
+    }
+
+    private fun load(uri: Uri) {
+        status.text = "Loading…"
+        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "save"
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                AppLog.info("Open $name (${bytes.size} bytes)")
+                val save = SaveFile(bytes)
+                AppLog.info("Parsed: title='${save.title}', persons=${save.personCount}@${save.personBase}, attrs=${save.attrCount}@${save.attrBase}, named players=${save.players.size}")
+                runOnUiThread {
+                    State.save = save
+                    State.fileName = name
+                    State.dirty = false
+                    budgetField = null
+                    updateStatus()
+                    showTab(tab)
+                }
+            } catch (e: Throwable) {
+                AppLog.error("Failed to open $name", e)
+                runOnUiThread {
+                    updateStatus()
+                    alert("Cannot open this file", "${e.javaClass.simpleName}: ${e.message}\n\nDetails are in the Log tab.")
+                }
+            }
+        }.start()
+    }
+
+    private fun write(uri: Uri) {
+        val s = State.save ?: return
+        Thread {
+            try {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(s.bytes) }
+                AppLog.info("Saved ${s.bytes.size} bytes to $uri")
+                runOnUiThread {
+                    State.dirty = false
+                    updateStatus()
+                    toast("Saved. Copy it back to the FMM save folder as fm_save1.dat (or the slot you use).")
+                }
+            } catch (e: Throwable) {
+                AppLog.error("Failed to save", e)
+                runOnUiThread { alert("Save failed", "${e.message}\n\nDetails are in the Log tab.") }
+            }
+        }.start()
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (_: Exception) {
+        "?"
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun weightParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun scroll(v: View) = ScrollView(this).apply { addView(v) }
+    private fun text(t: String) = TextView(this).apply { text = t; setPadding(0, dp(4), 0, dp(4)) }
+    private fun header(t: String) = TextView(this).apply {
+        text = t; textSize = 18f; setTypeface(typeface, Typeface.BOLD); setTextColor(Color.rgb(0x4A, 0x14, 0x8C))
+    }
+
+    private fun numberInput(hintText: String) = EditText(this).apply {
+        hint = hintText
+        inputType = InputType.TYPE_CLASS_NUMBER
+    }
+
+    private fun button(t: String, onClick: () -> Unit) = Button(this).apply {
+        text = t
+        isAllCaps = false
+        setOnClickListener {
+            try {
+                onClick()
+            } catch (e: Throwable) {
+                AppLog.error("Action '$t' failed", e)
+                alert("Error", "${e.message}\n\nDetails are in the Log tab.")
+            }
+        }
+    }
+
+    private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+    private fun alert(title: String, msg: String) {
+        AlertDialog.Builder(this).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show()
+    }
+
+    /** Simple container that swaps the tab content. */
+    class FrameHolder(context: Context) : LinearLayout(context) {
+        init {
+            orientation = VERTICAL
+        }
+
+        fun set(v: View) {
+            removeAllViews()
+            addView(v, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    /** Survives activity recreation (rotation) while the process lives. */
+    object State {
+        var save: SaveFile? = null
+        var fileName: String = ""
+        var dirty = false
+    }
+
+    companion object {
+        private const val REQ_OPEN = 1
+        private const val REQ_SAVE = 2
+    }
+}
