@@ -1,0 +1,12 @@
+# Save file pribadi owner, jangan di-commit
+*.fmf
+saves/
+*.sav
+
+# Android/Gradle
+.gradle/
+build/
+local.properties
+*.keystore
+*.jks
+.idea/
