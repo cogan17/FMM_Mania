@@ -29,7 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import com.cogan.fmmmania.core.Attribute
-import com.cogan.fmmmania.core.PENDING_ATTRIBUTES
+import com.cogan.fmmmania.core.RelativeAttribute
 import com.cogan.fmmmania.core.SaveFile
 import java.text.NumberFormat
 import java.util.Locale
@@ -310,7 +310,17 @@ class MainActivity : Activity() {
             row.addView(picker)
             col.addView(row)
         }
-        col.addView(text("\nNot editable yet (storage not decoded): ${PENDING_ATTRIBUTES.joinToString()}"))
+        val pending = LinkedHashMap<RelativeAttribute, RelEdit>()
+        col.addView(header("\nMore attributes"))
+        col.addView(text("These are stored relative to a hidden base, so the app cannot read the number shown in game. " +
+            "Use Set to type the number you see in game and the new number (exact), or +1 / -1 / Min / Max. " +
+            "Check the result in game."))
+        val gk = s.isGoalkeeper(p)
+        for (a in RelativeAttribute.values()) {
+            if (a.goalkeeperOnly && !gk) continue
+            col.addView(relativeRow(s, p, a, pending))
+        }
+        if (!gk) col.addView(text("Aerial: goalkeepers only for now (outfield players use data that is not decoded yet)."))
         AlertDialog.Builder(this)
             .setTitle(p.name)
             .setView(scroll(col))
@@ -323,13 +333,122 @@ class MainActivity : Activity() {
                         changes.add("${a.label} $old->${picker.value}")
                     }
                 }
+                for ((a, e) in pending) {
+                    val old = s.rawSlots(p, a)
+                    if (!old.contentEquals(e.raw)) {
+                        try {
+                            s.writeRaw(p, a, e.raw)
+                            changes.add("${a.label} ${e.text} (raw ${old.joinToString("/")}->${e.raw.joinToString("/")})")
+                        } catch (ex: IllegalArgumentException) {
+                            AppLog.error("Edit ${p.name}: ${a.label} not changed", ex)
+                        }
+                    }
+                }
                 if (changes.isNotEmpty()) {
                     State.dirty = true
                     AppLog.info("Edit ${p.name} (attr #${p.attrIndex}): ${changes.joinToString()}")
-                    toast("Changed: ${changes.joinToString()}")
+                    toast("Changed: ${changes.joinToString { it.substringBefore(" (raw") }}")
                     updateStatus()
                     showTab(TAB_PLAYERS)
                 }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** A pending change to a relative attribute: new raw values and a short description. */
+    private class RelEdit(val raw: IntArray, val text: String)
+
+    private fun relativeRow(s: SaveFile, p: SaveFile.Player, a: RelativeAttribute, pending: MutableMap<RelativeAttribute, RelEdit>): View {
+        val box = column().apply { setPadding(0, dp(6), 0, dp(2)) }
+        val original = s.rawSlots(p, a)
+        val status = TextView(this).apply { setPadding(dp(8), 0, 0, 0) }
+        val title = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        title.addView(TextView(this).apply { text = a.label; setTypeface(typeface, Typeface.BOLD) })
+        title.addView(status, weightParams())
+        box.addView(title)
+
+        // Running total of +1/-1 presses since the dialog opened.
+        var steps = 0
+        fun show() {
+            val e = pending[a]
+            status.text = when {
+                e == null || e.raw.contentEquals(original) -> "unchanged"
+                else -> e.text
+            }
+        }
+        fun setPending(raw: IntArray, text: String, clamped: Boolean) {
+            pending[a] = RelEdit(raw, if (clamped) "$text (limit reached, check in game)" else text)
+            show()
+        }
+        fun shiftBy(d: Int) {
+            steps += d
+            val raw = SaveFile.shiftRaw(original, steps)
+            setPending(raw, if (steps > 0) "+$steps" else "$steps", SaveFile.shiftClamps(original, steps))
+        }
+        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun small(t: String, onClick: () -> Unit) = button(t, onClick).apply {
+            textSize = 12f
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(4), 0, dp(4), 0)
+        }
+        buttons.addView(small("-1") { shiftBy(-1) }, weightParams())
+        buttons.addView(small("+1") { shiftBy(1) }, weightParams())
+        buttons.addView(small("Min") {
+            steps = 0
+            setPending(IntArray(original.size) { SaveFile.RAW_MIN }, "Min", false)
+        }, weightParams())
+        buttons.addView(small("Max") {
+            steps = 0
+            setPending(IntArray(original.size) { SaveFile.RAW_MAX }, "Max", false)
+        }, weightParams())
+        buttons.addView(small("Set") {
+            askShownAndNew(a.label) { now, target ->
+                steps = 0
+                val raw = SaveFile.shiftRaw(original, target - now)
+                setPending(raw, "$now -> $target", SaveFile.shiftClamps(original, target - now))
+            }
+        }, weightParams())
+        buttons.addView(small("Undo") {
+            steps = 0
+            pending.remove(a)
+            show()
+        }, weightParams())
+        box.addView(buttons)
+        show()
+        return box
+    }
+
+    /** Asks for the value shown in game now and the new value, both 1-20. */
+    private fun askShownAndNew(label: String, onOk: (Int, Int) -> Unit) {
+        fun picker(start: Int) = NumberPicker(this).apply {
+            minValue = 1
+            maxValue = 20
+            value = start
+            wrapSelectorWheel = false
+        }
+        val now = picker(10)
+        val target = picker(20)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun labelled(t: String, v: View) = column().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(text(t).apply { gravity = Gravity.CENTER })
+            addView(v)
+        }
+        row.addView(labelled("Shown in game now", now), weightParams())
+        row.addView(labelled("New value", target), weightParams())
+        val col = column()
+        col.addView(text("Read $label on the player's profile or In-Game Editor in FMM, before any change. " +
+            "If the game shows 1 or 20, the real value can be lower or higher, so the result may be off; use Min or Max instead."))
+        col.addView(row)
+        AlertDialog.Builder(this)
+            .setTitle("Set $label")
+            .setView(scroll(col))
+            .setPositiveButton("OK") { _, _ ->
+                now.clearFocus()
+                target.clearFocus()
+                onOk(now.value, target.value)
             }
             .setNegativeButton("Cancel", null)
             .show()
