@@ -12,6 +12,10 @@ package com.cogan.fmmmania.core
  * - attribute table: 78-byte records, u32 index (0-based) at +0, attribute bytes from +8
  * - name cache near the end of the file: full name, first, last, display name,
  *   club, division, then the person index 79 bytes after the division string
+ * - club records: 8 x FF, u32 club index, u32 club id, full name, NUL, short name
+ * - club finance table: u32 club count, 34 x 00, then one entry per club index
+ *   (index 1 first). Entry = 51 bytes, or 117 bytes when byte +14 is 1; the
+ *   Transfer Budget is the i64 at +15 (51-byte entry) or +81 (117-byte entry)
  *
  * All edits are done in place on a copy of the bytes; the file length never changes.
  */
@@ -30,6 +34,12 @@ class SaveFile(val bytes: ByteArray) {
     val attrBase: Int
     val attrCount: Int
     val players: List<Player>
+    /** The managed club's record, matched by the short name in the title (null if not found). */
+    val club: Club?
+    /** Transfer Budget of the managed club, found without user input (null if not found). */
+    val clubBudget: MoneyField?
+    /** Why [clubBudget] is null, or how it was found; written to the app log. */
+    val clubBudgetNote: String
 
     init {
         require(bytes.size > 0x200) { "File too small to be an FMM 2020 save" }
@@ -50,6 +60,146 @@ class SaveFile(val bytes: ByteArray) {
             ?: throw FormatException("Attribute table not found")
         attrCount = countSequential(attrBase, ATTR_STRIDE, 0)
         players = readNameCache()
+
+        var note: String
+        val fin = try {
+            findFinanceTable()
+        } catch (e: Exception) {
+            null
+        }
+        club = try {
+            findManagedClub(fin?.count)
+        } catch (e: Exception) {
+            null
+        }
+        clubBudget = if (fin != null && club != null && club.index in 1 until fin.count) {
+            val off = fin.valueOffsets[club.index - 1]
+            note = "club '${club.name}' index ${club.index} id ${club.id}; finance table count ${fin.count} at ${fin.countOffset}; " +
+                "budget at $off, second value ${i64(off + 8)}"
+            MoneyField(off, i64(off))
+        } else {
+            note = "not found: finance table=${fin?.let { "count ${it.count} at ${it.countOffset}" } ?: "missing"}, " +
+                "club=${club?.let { "'${it.name}' index ${it.index}" } ?: "missing"}"
+            null
+        }
+        clubBudgetNote = note
+    }
+
+    // ---------------------------------------------------------------- clubs
+
+    data class Club(val index: Int, val id: Int, val name: String, val shortName: String, val recordOffset: Int)
+
+    /** Club finance table: [valueOffsets] holds the Transfer Budget offset for club index 1, 2, ... */
+    class FinanceTable(val countOffset: Int, val count: Int, val valueOffsets: IntArray)
+
+    /**
+     * Finds the club finance table: u32 count, 34 zero bytes, then count-1 entries that all
+     * pass [walkFinance]. Returns null unless exactly one such table exists.
+     */
+    fun findFinanceTable(): FinanceTable? {
+        val hits = ArrayList<FinanceTable>()
+        val ff = 0xFF.toByte()
+        val last = bytes.size - FIN_ENTRY
+        var s = 38
+        while (s <= last) {
+            if (bytes[s] == ff && bytes[s - 1] == 0.toByte() && isFF(s, 12) && isZero(s - 34, 34)) {
+                val n = u32(s - 38)
+                if (n in 100..200_000) {
+                    walkFinance(s, n - 1)?.let { hits.add(FinanceTable(s - 38, n, it)) }
+                }
+            }
+            s++
+        }
+        return hits.singleOrNull()
+    }
+
+    /** Walks [entries] finance entries from [start]; returns the budget offsets or null if any entry looks wrong. */
+    private fun walkFinance(start: Int, entries: Int): IntArray? {
+        val out = IntArray(entries)
+        var p = start
+        for (i in 0 until entries) {
+            if (p + FIN_ENTRY_LONG > bytes.size) return null
+            if (!isFF(p, 4) || bytes[p + 12] != 0.toByte() || bytes[p + 13] != 0.toByte()) return null
+            when (bytes[p + 14].toInt()) {
+                0 -> {
+                    out[i] = p + 15
+                    p += FIN_ENTRY
+                }
+                1 -> {
+                    // embedded object: 01 00 00 00 00 + class hash, value block after it
+                    if (u8(p + 15) != 1 || !isZero(p + 16, 4) || !isZero(p + 78, 3)) return null
+                    out[i] = p + 81
+                    p += FIN_ENTRY_LONG
+                }
+                else -> return null
+            }
+        }
+        return out
+    }
+
+    /**
+     * Finds the managed club's record by the short name from the title. When several clubs
+     * share that short name, picks the one whose record lists the own squad's person indices.
+     */
+    fun findManagedClub(maxIndex: Int?): Club? {
+        val short = managedClub ?: return null
+        val nameBytes = short.toByteArray(Charsets.UTF_8)
+        if (nameBytes.isEmpty() || nameBytes.size > 60) return null
+        val needle = ByteArray(4 + nameBytes.size)
+        needle[0] = nameBytes.size.toByte()
+        nameBytes.copyInto(needle, 4)
+        val found = LinkedHashMap<Int, Club>()
+        var from = 0
+        while (true) {
+            val pos = indexOf(needle, from)
+            if (pos < 0) break
+            from = pos + 1
+            if (pos < 1 || bytes[pos - 1] != 0.toByte()) continue
+            for (len in 1..100) {
+                val q = pos - 1 - len - 4
+                if (q < 16) break
+                if (u32(q) == len && isFF(q - 16, 8)) {
+                    val idx = u32(q - 8)
+                    val id = u32(q - 4)
+                    val full = String(bytes, q + 4, len, Charsets.UTF_8)
+                    if (idx >= 1 && (maxIndex == null || idx < maxIndex) && full.none { it < ' ' }) {
+                        found[q - 8] = Club(idx, id, full, short, q - 8)
+                    }
+                    break
+                }
+            }
+        }
+        val cands = found.values.toList()
+        if (cands.size <= 1) return cands.firstOrNull()
+        val own = players.filter { it.club == short }.map { it.personIndex }.toHashSet()
+        val scored = cands.map { it to squadRefs(it.recordOffset, own) }
+        val best = scored.maxByOrNull { it.second } ?: return null
+        if (best.second == 0 || scored.count { it.second == best.second } > 1) return null
+        return best.first
+    }
+
+    private fun squadRefs(recordOffset: Int, own: Set<Int>): Int {
+        var n = 0
+        val end = minOf(recordOffset + 1000, bytes.size - 4)
+        for (o in recordOffset until end) if (u32(o) in own) n++
+        return n
+    }
+
+    private fun indexOf(needle: ByteArray, from: Int): Int {
+        val first = needle[0]
+        val last = bytes.size - needle.size
+        var i = maxOf(from, 0)
+        outer@ while (i <= last) {
+            if (bytes[i] == first) {
+                for (k in 1 until needle.size) if (bytes[i + k] != needle[k]) {
+                    i++
+                    continue@outer
+                }
+                return i
+            }
+            i++
+        }
+        return -1
     }
 
     // ---------------------------------------------------------------- players
@@ -230,6 +380,8 @@ class SaveFile(val bytes: ByteArray) {
         const val PERSON_STRIDE = 90
         const val ATTR_STRIDE = 78
         const val MAX_MONEY = 2_000_000_000L
+        private const val FIN_ENTRY = 51
+        private const val FIN_ENTRY_LONG = 117
         private val TITLE = Regex("""(\S+) - (.+) \((.+)\)""")
     }
 }

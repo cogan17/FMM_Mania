@@ -55,7 +55,7 @@ Repo **`cogan17/FMM_Mania`** berisi **FMM Mania**: aplikasi Android (APK) buatan
 
 ## Versi
 
-- **Setiap pembaruan naik satu versi** (aturan owner, 19 Des 2026): `0.0` → `0.1` → `0.2` → … → `0.10` → `1.00` → `1.01` → … → `1.10` → `2.00` → `2.01` → dan seterusnya. Sejak `1.00` angka di belakang titik ditulis dua digit; setelah `x.10` naik ke `(x+1).00`. Rilis yang sudah keluar: `0.1`, `0.2`; berikutnya `0.3`.
+- **Setiap pembaruan naik satu versi** (aturan owner, 19 Des 2026): `0.0` → `0.1` → `0.2` → … → `0.10` → `1.00` → `1.01` → … → `1.10` → `2.00` → `2.01` → dan seterusnya. Sejak `1.00` angka di belakang titik ditulis dua digit; setelah `x.10` naik ke `(x+1).00`. Rilis yang sudah keluar: `0.1`, `0.2`, `0.3`; berikutnya `0.4`.
 - Versi ditulis di `versionName` (`app/build.gradle(.kts)`), `versionCode` naik 1 setiap rilis, catatan rilis `rilis/FMM_Mania-v<versi>.md`, dan tag `FMM_Mania-v<versi>`.
 - Satu pembaruan = satu versi = satu rilis. Rilis lama tidak dihapus atau ditimpa.
 

@@ -26,4 +26,4 @@ Bug reports: please send a screenshot, the save file and the **Log** tab content
 ./gradlew testDebugUnitTest assembleDebug
 ```
 
-Unit tests read the owner's real saves from the folder in `FMM_SAVES` (A.dat, C.dat, S2–S5.dat) and are skipped when it is not set. Saves are never committed.
+Unit tests read the owner's real saves from the folder in `FMM_SAVES` (A.dat, C.dat, S2–S5.dat, B1.dat) and are skipped when it is not set. Saves are never committed.

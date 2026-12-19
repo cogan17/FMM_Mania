@@ -11,6 +11,7 @@ Status per 18 Des 2026. Semua temuan dibuktikan dari save asli owner (karier New
 | C | `fm_save1.dat` (00.23) | Transfer Budget diubah lewat Adjust Budgets, layar £17,742,000 |
 | S2 | `fm_save2` (00.29) | Dubravka diedit lewat In-Game Editor (screenshot sebelum/sesudah) |
 | S3, S4, S5 | `fm_save3`, `fm_save1` (00.39 dst) | Dubravka diedit lagi, tiap kali dengan screenshot profil |
+| B1 | `fm_save2.dat` (19 Des 2026) | Karier lain: Bournemouth, 1 Jul 2019, 43 MB. Belum ada screenshot Club Finances |
 
 ## Umum (terbukti)
 
@@ -63,3 +64,18 @@ Status per 18 Des 2026. Semua temuan dibuktikan dari save asli owner (karier New
 - **Transfer Budget**: i64 (pound, tanpa pecahan) dengan pola di sekitarnya `FF×12, 00 00 00, [Transfer Budget i64], [i64], 00×20, FF×12`. A: 141.876.000; C: 17.741.576 (layar £17,742,000, dibulatkan ke ribuan). Hanya 4 byte ini yang berubah dalam ±4 KB.
 - Pola ini muncul di ±5.900 tempat (tabel keuangan klub), jadi aplikasi meminta angka yang tampil di game lalu mencari nilai dengan selisih ≤ 1.000. Di save A dan C hasilnya tepat satu.
 - i64 setelahnya (63.959.810) belum diketahui artinya; bukan Wage Budget mingguan (£4.21M). Saldo klub dan Wage Budget belum ditemukan.
+
+### Tabel keuangan klub (terbukti di A, C, S2–S5; B1 masih menunggu screenshot)
+
+Sel-sel di atas ternyata satu tabel: **satu entri per klub, urut sesuai nomor indeks klub**. Dengan ini Transfer Budget klub sendiri ditemukan tanpa mengetik angka.
+
+- **Record klub** (sekitar 3,4–9 MB): `FF×8, u32 indeks klub, u32 id klub, u32 panjang + nama lengkap, 00, u32 panjang + nama pendek, …`, lalu daftar indeks person skuad. Nama pendek = nama klub di judul save (`Newcastle`, `Bournemouth`).
+  - A/C/S5: Newcastle United indeks 366, id 688. B1: AFC Bournemouth indeks 281, id 600; Newcastle di B1 indeks 360 (indeks berbeda per karier, id tetap).
+  - Ada 4 nama pendek yang dipakai lebih dari satu klub. Bila terjadi, aplikasi memilih record yang berisi indeks person pemain skuad sendiri.
+- **Tabel keuangan**: `u32 jumlah klub` (A: 12.314, B1: 12.282), `00×34`, lalu entri untuk indeks 1, 2, 3, … (jumlah − 1 entri).
+  - Entri biasa 51 byte: `FF FF FF FF` + 8 byte, `00 00`, flag `00`, **Transfer Budget i64 di +15**, i64 kedua di +23, 20 byte.
+  - Bila flag (+14) = `01`: entri 117 byte, berisi objek tersisip (`01 00 00 00 00` + hash kelas 4 byte, …); **Transfer Budget di +81**, i64 kedua di +89.
+  - Diperiksa di semua entri A, S5, B1: 4 byte pertama selalu FF, byte +12/+13 selalu 00, flag hanya 0/1, entri 117 byte selalu berpola sama. Pola `jumlah + 00×34 + FF×12` yang lolos semua aturan ini muncul tepat sekali per save.
+  - Bukti: entri indeks 366 di A = 141.876.000 (offset 10.043.869), di C = 17.741.576 (offset 10.043.866), sama persis dengan hasil pencarian manual dari screenshot. Klub lain masuk akal: Liverpool 188,8 jt, Tottenham 127,8 jt, Southampton 71,9 jt, klub non-liga 1.000–2.000. Setelah klub terakhir, entri negara bernilai 0.
+  - B1: Bournemouth = 105.483.608 (layar seharusnya £105,484,000). **Belum dikonfirmasi screenshot.** Beberapa klub di B1 bernilai minus (berutang).
+
