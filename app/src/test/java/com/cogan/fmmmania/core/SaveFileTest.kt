@@ -13,6 +13,8 @@ import java.io.File
  *   C.dat  - Transfer Budget changed to 17,742,000 (stored 17,741,576)
  *   S2.dat .. S5.dat - Dubravka edited through the In-Game Editor
  *   B1.dat - a second career (Bournemouth), different database size
+ *   P1.dat .. P4.dat - S5 with Dubravka's relative attribute bytes changed by FMM Mania
+ *                      (probe saves; In-Game Editor screenshots of each, 19 Dec 2026)
  */
 class SaveFileTest {
 
@@ -101,7 +103,7 @@ class SaveFileTest {
         assertEquals("AFC Bournemouth", b.club?.name)
         assertEquals(281, b.club?.index)
         assertEquals(600, b.club?.id)
-        // Not yet confirmed by a Club Finances screenshot from this career.
+        // Club Finances screenshot from this career shows £105,484,000.
         assertEquals(105_483_608L, b.clubBudget!!.value)
     }
 
@@ -159,6 +161,98 @@ class SaveFileTest {
         for ((a, v) in newValues) assertEquals(a.label, v, reread.getAttribute(d2, a))
         val allowed = Attribute.values().flatMap { a -> a.slots.map { base + it } }.toSet()
         assertOnlyChanged(original, s.bytes, allowed)
+    }
+
+    /**
+     * Relative attributes: within one player +10 raw = +1 on screen. Checked against the
+     * In-Game Editor screenshots of S5 and probe saves P1-P4 (Dubravka). Values shown as 1 or
+     * 20 in S5 are skipped: the real value lies beyond the screen range.
+     */
+    @Test
+    fun relativeAttributesMatchProbeScreens() {
+        val shownS5 = mapOf(
+            "Aerial" to 10, "Crossing" to 3, "Dribbling" to 3, "Passing" to 10, "Shooting" to 10, "Tackling" to 15,
+            "Creativity" to 3, "Decisions" to 20, "Movement" to 6, "Positioning" to 13, "Handling" to 20,
+            "Kicking" to 20, "Reflexes" to 20, "Throwing" to 10,
+        )
+        val shownProbe = mapOf(
+            "P1.dat" to mapOf("Aerial" to 10, "Crossing" to 13, "Dribbling" to 3, "Passing" to 19, "Tackling" to 19,
+                "Creativity" to 13, "Movement" to 6, "Positioning" to 19, "Throwing" to 10),
+            "P2.dat" to mapOf("Aerial" to 20, "Crossing" to 3, "Dribbling" to 13, "Passing" to 19, "Shooting" to 10,
+                "Tackling" to 19, "Creativity" to 3, "Movement" to 13, "Positioning" to 19, "Throwing" to 10),
+            "P3.dat" to mapOf("Aerial" to 20, "Crossing" to 3, "Dribbling" to 3, "Passing" to 19, "Shooting" to 15,
+                "Tackling" to 15, "Creativity" to 3, "Movement" to 6, "Positioning" to 13, "Throwing" to 10),
+            "P4.dat" to mapOf("Aerial" to 20, "Crossing" to 3, "Dribbling" to 3, "Passing" to 10, "Shooting" to 10,
+                "Tackling" to 15, "Creativity" to 13, "Movement" to 13, "Positioning" to 19, "Throwing" to 10),
+        )
+        val s5 = load("S5.dat")
+        val d5 = dubravka(s5)
+        assertTrue(s5.isGoalkeeper(d5))
+        var checked = 0
+        for ((file, shown) in shownProbe) {
+            val pr = load(file)
+            val dp = dubravka(pr)
+            for ((label, observed) in shown) {
+                val a = RelativeAttribute.values().single { it.label == label }
+                val before = s5.rawSlots(d5, a)
+                val after = pr.rawSlots(dp, a)
+                val diffs = before.indices.map { after[it] - before[it] }.toSet()
+                if (diffs.size != 1) continue // Shooting with only one slot moved: weights differ
+                val predicted = (shownS5.getValue(label) + diffs.single() / 10.0).coerceIn(1.0, 20.0)
+                assertTrue("$file $label predicted $predicted shown $observed", Math.abs(predicted - observed) <= 1.0)
+                checked++
+            }
+        }
+        assertTrue("checked $checked", checked >= 30)
+    }
+
+    @Test
+    fun setRelativeAttributeChangesOnlyItsSlots() {
+        val s = load("S5.dat")
+        val original = s.bytes.copyOf()
+        val d = dubravka(s)
+        val base = s.attrOffset(d)
+        // Creativity shown 3, set to 13: -50 -> 50
+        val cre = RelativeAttribute.CREATIVITY
+        s.writeRaw(d, cre, SaveFile.shiftRaw(s.rawSlots(d, cre), 13 - 3))
+        // Shooting has two slots; both move by the same amount
+        val sho = RelativeAttribute.SHOOTING
+        s.writeRaw(d, sho, SaveFile.shiftRaw(s.rawSlots(d, sho), 5))
+        val reread = SaveFile(s.bytes.copyOf())
+        val d2 = dubravka(reread)
+        assertEquals(50, reread.rawSlots(d2, cre).single())
+        assertEquals(listOf(50, 50), reread.rawSlots(d2, sho).toList())
+        assertOnlyChanged(original, s.bytes, listOf(base + 22, base + 3, base + 4))
+    }
+
+    @Test
+    fun relativeShiftStaysInSafeRange() {
+        assertEquals(listOf(-30, 20), SaveFile.shiftRaw(intArrayOf(-50, 0), 2).toList())
+        assertEquals(listOf(120), SaveFile.shiftRaw(intArrayOf(115), 1).toList())
+        assertTrue(SaveFile.shiftClamps(intArrayOf(115), 1))
+        assertEquals(false, SaveFile.shiftClamps(intArrayOf(110), 1))
+        // already beyond the range: never moves the wrong way
+        assertEquals(listOf(-128), SaveFile.shiftRaw(intArrayOf(-128), -1).toList())
+        assertEquals(listOf(-118), SaveFile.shiftRaw(intArrayOf(-128), 1).toList())
+        assertEquals(listOf(-120), SaveFile.shiftRaw(intArrayOf(0), -100).toList())
+        assertEquals(listOf(120), SaveFile.shiftRaw(intArrayOf(0), Int.MAX_VALUE).toList())
+        assertEquals(listOf(-128, 125), SaveFile.shiftRaw(intArrayOf(-128, 125), 0).toList())
+        assertEquals(false, SaveFile.shiftClamps(intArrayOf(-128), 0))
+        val s = load("S5.dat")
+        val d = dubravka(s)
+        try {
+            s.writeRaw(d, RelativeAttribute.CREATIVITY, intArrayOf(121))
+            org.junit.Assert.fail("accepted raw 121")
+        } catch (e: IllegalArgumentException) {
+        }
+        // a slot the game left outside the safe range may stay as it is while the other slot moves
+        val sho = RelativeAttribute.SHOOTING
+        val o = s.attrOffset(d)
+        s.bytes[o + 3] = (-128).toByte()
+        s.writeRaw(d, sho, intArrayOf(-128, 30))
+        assertEquals(listOf(-128, 30), s.rawSlots(d, sho).toList())
+        val almiron = s.players.single { it.name == "Miguel Almirón" }
+        assertEquals(false, s.isGoalkeeper(almiron))
     }
 
     /** Files that are not FMM saves must be rejected with an exception, never crash or hang. */

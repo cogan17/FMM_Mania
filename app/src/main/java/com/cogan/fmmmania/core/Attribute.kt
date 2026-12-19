@@ -17,9 +17,27 @@ enum class Attribute(val label: String, val slots: List<Int>, val note: String =
     TEAMWORK("Teamwork", listOf(9, 25)),
 }
 
-/** Attributes seen in game whose storage is not decoded yet (read-only list in the app). */
-val PENDING_ATTRIBUTES = listOf(
-    "Aerial", "Handling", "Kicking", "Reflexes", "Throwing", "Positioning",
-    "Creativity", "Decisions", "Crossing", "Dribbling", "Passing", "Shooting",
-    "Tackling", "Movement",
-)
+/**
+ * Attributes stored as a signed offset from a hidden per-player base (see docs/format-save.md,
+ * probe saves of 19 Dec 2026). Within one player, +10 in every slot = +1 on screen. The base is
+ * not decoded, so the app edits relative to the value the user reads in game, or pushes the
+ * value to the top/bottom of the range.
+ * [goalkeeperOnly]: the slot drives the shown value only for goalkeepers (outfield players
+ * take Aerial from data that is not decoded yet).
+ */
+enum class RelativeAttribute(val label: String, val slots: List<Int>, val goalkeeperOnly: Boolean = false) {
+    AERIAL("Aerial", listOf(30), goalkeeperOnly = true),
+    CROSSING("Crossing", listOf(0)),
+    DRIBBLING("Dribbling", listOf(1)),
+    PASSING("Passing", listOf(7)),
+    SHOOTING("Shooting", listOf(3, 4)),
+    TACKLING("Tackling", listOf(2)),
+    CREATIVITY("Creativity", listOf(22)),
+    DECISIONS("Decisions", listOf(8)),
+    MOVEMENT("Movement", listOf(23)),
+    POSITIONING("Positioning", listOf(24)),
+    HANDLING("Handling", listOf(27)),
+    KICKING("Kicking", listOf(28)),
+    REFLEXES("Reflexes", listOf(31)),
+    THROWING("Throwing", listOf(33)),
+}

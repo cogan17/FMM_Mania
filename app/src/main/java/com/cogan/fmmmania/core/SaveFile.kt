@@ -227,6 +227,31 @@ class SaveFile(val bytes: ByteArray) {
         for (s in a.slots) bytes[base + s] = value.toByte()
     }
 
+    // Relative attributes: signed offsets, +10 = +1 on screen (see RelativeAttribute).
+
+    /** Raw signed values of the attribute's slots. */
+    fun rawSlots(p: Player, a: RelativeAttribute): IntArray {
+        val base = attrOffset(p)
+        return IntArray(a.slots.size) { bytes[base + a.slots[it]].toInt() }
+    }
+
+    /**
+     * Writes raw signed values to the attribute's slots. A changed slot must be within
+     * [RAW_MIN]..[RAW_MAX]; a slot left at its current value may be anything the game wrote.
+     */
+    fun writeRaw(p: Player, a: RelativeAttribute, raw: IntArray) {
+        require(raw.size == a.slots.size) { "Wrong slot count for ${a.label}" }
+        val base = attrOffset(p)
+        for (i in raw.indices) {
+            val v = raw[i]
+            require(v == bytes[base + a.slots[i]].toInt() || v in RAW_MIN..RAW_MAX) { "Raw value $v out of range" }
+        }
+        for (i in raw.indices) bytes[base + a.slots[i]] = raw[i].toByte()
+    }
+
+    /** Goalkeeper position rating (first position byte) is 15 or more. */
+    fun isGoalkeeper(p: Player): Boolean = u8(attrOffset(p) + 34) >= 15
+
     fun currentAbility(p: Player): Int = u16(attrOffset(p) + 51)
     fun potentialAbility(p: Player): Int = u16(attrOffset(p) + 53)
 
@@ -380,6 +405,23 @@ class SaveFile(val bytes: ByteArray) {
         const val PERSON_STRIDE = 90
         const val ATTR_STRIDE = 78
         const val MAX_MONEY = 2_000_000_000L
+        /** Range used for relative attributes; the game itself writes values from -120 to 55. */
+        const val RAW_MIN = -120
+        const val RAW_MAX = 120
+        /** +10 raw = +1 on screen. */
+        const val RAW_STEP = 10
+
+        /** Raw values moved by [steps] screen points; each slot is clamped to the safe range. */
+        fun shiftRaw(raw: IntArray, steps: Int): IntArray = if (steps == 0) raw.copyOf() else IntArray(raw.size) {
+            val old = raw[it].toLong()
+            val moved = (old + steps.toLong() * RAW_STEP).coerceIn(RAW_MIN.toLong(), RAW_MAX.toLong())
+            // A value already outside the safe range never moves the wrong way.
+            (if ((steps < 0 && moved > old) || (steps > 0 && moved < old)) old else moved).toInt()
+        }
+
+        /** True when [shiftRaw] had to clamp a slot, so the screen value may differ from the target. */
+        fun shiftClamps(raw: IntArray, steps: Int): Boolean = steps != 0 &&
+            raw.any { (it.toLong() + steps.toLong() * RAW_STEP) !in RAW_MIN.toLong()..RAW_MAX.toLong() }
         private const val FIN_ENTRY = 51
         private const val FIN_ENTRY_LONG = 117
         private val TITLE = Regex("""(\S+) - (.+) \((.+)\)""")

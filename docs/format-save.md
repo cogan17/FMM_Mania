@@ -1,6 +1,6 @@
 # Format save FMM 2020 (`fm_save*.dat`)
 
-Status per 18 Des 2026. Semua temuan dibuktikan dari save asli owner (karier Newcastle, 1 Jul 2019, HP Android root). File save tidak di-commit.
+Status per 19 Des 2026. Semua temuan dibuktikan dari save asli owner (karier Newcastle dan Bournemouth, 1 Jul 2019, HP Android root). File save tidak di-commit.
 
 ## Bukti yang dipakai
 
@@ -11,7 +11,9 @@ Status per 18 Des 2026. Semua temuan dibuktikan dari save asli owner (karier New
 | C | `fm_save1.dat` (00.23) | Transfer Budget diubah lewat Adjust Budgets, layar £17,742,000 |
 | S2 | `fm_save2` (00.29) | Dubravka diedit lewat In-Game Editor (screenshot sebelum/sesudah) |
 | S3, S4, S5 | `fm_save3`, `fm_save1` (00.39 dst) | Dubravka diedit lagi, tiap kali dengan screenshot profil |
-| B1 | `fm_save2.dat` (19 Des 2026) | Karier lain: Bournemouth, 1 Jul 2019, 43 MB. Belum ada screenshot Club Finances |
+| B1 | `fm_save2.dat` (19 Des 2026) | Karier lain: Bournemouth, 1 Jul 2019, 43 MB. Screenshot Club Finances: Transfer Budget £105,484,000 |
+| P1–P4 | `probe1–4.dat` (dibuat dari S5, 19 Des 2026) | Byte atribut relatif Dubravka diubah FMM Mania; owner mengirim screenshot In-Game Editor tiap save |
+| E | Screenshot In-Game Editor 9 pemain Newcastle (S5) | Dubravka, Fernández, Lejeune, S. Longstaff, Saivet, Almirón, Darlow, Gayle, Saint-Maximin |
 
 ## Umum (terbukti)
 
@@ -50,7 +52,33 @@ Status per 18 Des 2026. Semua temuan dibuktikan dari save asli owner (karier New
 | 51 | u16 Current Ability | naik saat atribut dinaikkan (137 → 193) |
 | 53 | u16 Potential Ability | 150 → 193 |
 
-**Belum terpecahkan:** Aerial, Handling, Kicking, Reflexes, Throwing, Positioning, Creativity, Decisions, Crossing, Dribbling, Passing, Shooting, Tackling, Movement. Byte yang berubah saat atribut ini diedit (posisi 0–4, 6–8, 22–24, 27–28, 30–31, 33) bernilai seperti 136, 176, 206, 236, 0, 55 dan tidak cocok dengan rumus linear apa pun. Ikut dipengaruhi oleh "Link Ability and Attribute Changes" di In-Game Editor, yang tidak bisa dimatikan. Rencana: save uji buatan sendiri, satu byte diubah per save, diperiksa owner di HP.
+### Atribut relatif (terbukti lewat P1–P4, 19 Des 2026)
+
+Byte berikut berisi **i8 bertanda**, bukan nilai 1–20. Nilai di layar = basis tersembunyi + byte/10, lalu dipotong ke 1–20. Dalam satu pemain, **+10 di byte = +1 di layar**.
+
+| Byte | Atribut | Bukti |
+|---|---|---|
+| 0 | Crossing | P1 |
+| 1 | Dribbling | P2 |
+| 2 | Tackling | P1, P2 |
+| 3 + 4 | Shooting (≈ 0,8·byte3 + 0,2·byte4) | P1 (byte 4 saja: hampir tidak terlihat), P3 (keduanya: +1 per 10) |
+| 7 | Passing | P1, P2, P3 |
+| 8 | Decisions | P4 |
+| 22 | Creativity | P1, P4 |
+| 23 | Movement | P2, P4 |
+| 24 | Positioning | P1, P2, P4 |
+| 27 | Handling | P3, P4 |
+| 28 | Kicking | P1, P3, P4 |
+| 30 | Aerial (kiper) | P2, P3, P4 |
+| 31 | Reflexes | P1, P2, P3 |
+| 33 | Throwing | probe5 (hanya byte 33 diubah, screenshot profil) |
+
+- Byte 6 (P2, P3) dan byte 5, 14, 16, 17, 19, 20, 21, 26, 32 (probe6) diubah tanpa perubahan terlihat di layar.
+- Uji `relativeAttributesMatchProbeScreens`: prediksi "nilai layar S5 + selisih byte/10" cocok ±1 dengan screenshot P1–P4 di 30+ atribut. Gagal hanya bila layar S5 sudah 20 (nilai asli di atas 20 dan terpotong), jadi kasus 1 dan 20 dilewati.
+- Game sendiri menulis nilai −120 sampai +55. FMM Mania membatasi tulisan ke −120…+120.
+- **Basis tersembunyi belum terpecahkan.** Dari 9 pemain (E): pemain lapangan ≈ 11–14 dan beda per atribut; Dubravka bertingkat ≈ 8,5 / 15 / 17. Tidak ada satu basis per pemain yang cocok untuk semua atribut, dan korelasi dengan CA atau byte lain belum meyakinkan. Karena itu aplikasi meminta pengguna mengetik nilai yang tampil di game sekarang (Set) atau memakai +1/−1/Min/Max.
+- **Aerial pemain lapangan** tidak ikut byte 30; sumbernya belum ketemu.
+- Rating posisi byte 34 ≥ 15 dipakai sebagai tanda kiper.
 
 ## Cache nama pemain
 
@@ -65,7 +93,7 @@ Status per 18 Des 2026. Semua temuan dibuktikan dari save asli owner (karier New
 - Pola ini muncul di ±5.900 tempat (tabel keuangan klub), jadi aplikasi meminta angka yang tampil di game lalu mencari nilai dengan selisih ≤ 1.000. Di save A dan C hasilnya tepat satu.
 - i64 setelahnya (63.959.810) belum diketahui artinya; bukan Wage Budget mingguan (£4.21M). Saldo klub dan Wage Budget belum ditemukan.
 
-### Tabel keuangan klub (terbukti di A, C, S2–S5; B1 masih menunggu screenshot)
+### Tabel keuangan klub (terbukti di A, C, S2–S5, B1)
 
 Sel-sel di atas ternyata satu tabel: **satu entri per klub, urut sesuai nomor indeks klub**. Dengan ini Transfer Budget klub sendiri ditemukan tanpa mengetik angka.
 
@@ -77,5 +105,5 @@ Sel-sel di atas ternyata satu tabel: **satu entri per klub, urut sesuai nomor in
   - Bila flag (+14) = `01`: entri 117 byte, berisi objek tersisip (`01 00 00 00 00` + hash kelas 4 byte, …); **Transfer Budget di +81**, i64 kedua di +89.
   - Diperiksa di semua entri A, S5, B1: 4 byte pertama selalu FF, byte +12/+13 selalu 00, flag hanya 0/1, entri 117 byte selalu berpola sama. Pola `jumlah + 00×34 + FF×12` yang lolos semua aturan ini muncul tepat sekali per save.
   - Bukti: entri indeks 366 di A = 141.876.000 (offset 10.043.869), di C = 17.741.576 (offset 10.043.866), sama persis dengan hasil pencarian manual dari screenshot. Klub lain masuk akal: Liverpool 188,8 jt, Tottenham 127,8 jt, Southampton 71,9 jt, klub non-liga 1.000–2.000. Setelah klub terakhir, entri negara bernilai 0.
-  - B1: Bournemouth = 105.483.608 (layar seharusnya £105,484,000). **Belum dikonfirmasi screenshot.** Beberapa klub di B1 bernilai minus (berutang).
+  - B1: Bournemouth = 105.483.608 (screenshot owner: £105,484,000, cocok). Beberapa klub di B1 bernilai minus (berutang).
 
