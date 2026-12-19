@@ -104,6 +104,40 @@ class SaveFileTest {
         assertOnlyChanged(original, s.bytes, allowed)
     }
 
+    /** Files that are not FMM saves must be rejected with an exception, never crash or hang. */
+    @Test
+    fun rejectsNonSaveFiles() {
+        val junk = listOf(
+            ByteArray(0),
+            ByteArray(100),
+            ByteArray(4096) { 0xFF.toByte() },
+            ByteArray(1_000_000) { (it * 31 + 7).toByte() },
+            "PK\u0003\u0004 not a save".toByteArray() + ByteArray(5000),
+        )
+        for (b in junk) {
+            try {
+                SaveFile(b)
+                org.junit.Assert.fail("accepted junk of ${b.size} bytes")
+            } catch (e: IllegalArgumentException) {
+            } catch (e: SaveFile.FormatException) {
+            }
+        }
+    }
+
+    /** A save cut short (e.g. incomplete copy) must also be rejected cleanly. */
+    @Test
+    fun rejectsTruncatedSave() {
+        val c = load("C.dat")
+        for (len in listOf(0x130, 500_000, 2_000_000)) {
+            try {
+                SaveFile(c.bytes.copyOf(len))
+                org.junit.Assert.fail("accepted truncated save of $len bytes")
+            } catch (e: SaveFile.FormatException) {
+            } catch (e: IllegalArgumentException) {
+            }
+        }
+    }
+
     private fun assertOnlyChanged(before: ByteArray, after: ByteArray, allowed: Iterable<Int>) {
         val ok = allowed.toSet()
         assertEquals(before.size, after.size)
