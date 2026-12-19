@@ -12,6 +12,7 @@ import java.io.File
  *   A.dat  - original save (Transfer Budget 141,876,000)
  *   C.dat  - Transfer Budget changed to 17,742,000 (stored 17,741,576)
  *   S2.dat .. S5.dat - Dubravka edited through the In-Game Editor
+ *   B1.dat - a second career (Bournemouth), different database size
  */
 class SaveFileTest {
 
@@ -75,6 +76,62 @@ class SaveFileTest {
         assertEquals(1, fc.size)
         assertEquals(17_741_576L, fc[0].value)
         assertEquals(fa[0].offset - 3, fc[0].offset)
+    }
+
+    /** The managed club's budget is found from the title alone, at the offset proven by the screenshots. */
+    @Test
+    fun clubBudgetFoundAutomatically() {
+        val a = load("A.dat")
+        assertEquals("Newcastle United", a.club?.name)
+        assertEquals(366, a.club?.index)
+        assertEquals(688, a.club?.id)
+        val fa = a.clubBudget!!
+        assertEquals(a.findTransferBudget(141_876_000).single(), fa)
+
+        for (name in listOf("C.dat", "S2.dat", "S3.dat", "S4.dat", "S5.dat")) {
+            val c = load(name)
+            val fc = c.clubBudget!!
+            assertEquals(name, 17_741_576L, fc.value)
+            assertEquals(name, fa.offset - 3, fc.offset)
+        }
+
+        // Second career: other club, other database size, table at another offset.
+        val b = load("B1.dat")
+        assertEquals("Bournemouth", b.managedClub)
+        assertEquals("AFC Bournemouth", b.club?.name)
+        assertEquals(281, b.club?.index)
+        assertEquals(600, b.club?.id)
+        // Not yet confirmed by a Club Finances screenshot from this career.
+        assertEquals(105_483_608L, b.clubBudget!!.value)
+    }
+
+    @Test
+    fun editClubBudgetChangesOnlyThatField() {
+        for (name in listOf("A.dat", "B1.dat")) {
+            val s = load(name)
+            val original = s.bytes.copyOf()
+            val f = s.clubBudget!!
+            s.setMoney(f, SaveFile.MAX_MONEY)
+            val reread = SaveFile(s.bytes.copyOf())
+            assertEquals(name, f.offset, reread.clubBudget!!.offset)
+            assertEquals(name, SaveFile.MAX_MONEY, reread.clubBudget!!.value)
+            assertOnlyChanged(original, s.bytes, f.offset until f.offset + 8)
+        }
+    }
+
+    /** A save cut inside the finance table still opens for attribute editing, without a budget. */
+    @Test
+    fun cutFinanceTableGivesNoBudget() {
+        val c = load("C.dat")
+        val f = c.clubBudget!!
+        for (len in listOf(f.offset - 5000, f.offset + 2000)) {
+            val s = try {
+                SaveFile(c.bytes.copyOf(len))
+            } catch (e: SaveFile.FormatException) {
+                continue
+            }
+            assertEquals(null, s.clubBudget)
+        }
     }
 
     @Test

@@ -139,7 +139,52 @@ class MainActivity : Activity() {
             col.addView(text("Open a save first."))
             return scroll(col)
         }
-        col.addView(header("Transfer Budget • ${s.managedClub ?: ""}"))
+        val auto = s.clubBudget
+        col.addView(header("Transfer Budget • ${s.club?.name ?: s.managedClub ?: ""}"))
+        if (auto != null && !State.manualMoney) {
+            val current = text("Current: £${money.format(s.readMoney(auto.offset))}").apply { textSize = 18f }
+            col.addView(current)
+            col.addView(text("Read straight from the save. The game shows it rounded to £1,000."))
+            val newValue = numberInput("New Transfer Budget (£)")
+            col.addView(newValue)
+            col.addView(button("Apply new budget") {
+                val v = parseMoney(newValue) ?: return@button
+                val old = s.readMoney(auto.offset)
+                s.setMoney(auto, v)
+                State.dirty = true
+                AppLog.info("Transfer Budget (auto) at offset ${auto.offset}: $old -> $v")
+                current.text = "Current: £${money.format(v)}"
+                newValue.setText("")
+                toast("Transfer Budget set to £${money.format(v)}. Use \"Save as new file\" to write it.")
+                updateStatus()
+            })
+            col.addView(text("\nNumber does not match Club Finances in game? Use the manual search and send the log."))
+            col.addView(button("Find manually instead") {
+                State.manualMoney = true
+                showTab(TAB_MONEY)
+            })
+        } else {
+            if (auto == null) col.addView(text("Could not find your club's budget automatically. Find it from the amount shown in game."))
+            manualMoney(col, s)
+            if (auto != null) col.addView(button("Back to automatic") {
+                State.manualMoney = false
+                showTab(TAB_MONEY)
+            })
+        }
+        col.addView(text("\nClub balance and Wage Budget: not supported yet (not located in the save)."))
+        return scroll(col)
+    }
+
+    private fun parseMoney(input: EditText): Long? {
+        val v = input.text.toString().trim().toLongOrNull()
+        if (v == null || v < 0 || v > SaveFile.MAX_MONEY) {
+            toast("Enter 0 - ${money.format(SaveFile.MAX_MONEY)}")
+            return null
+        }
+        return v
+    }
+
+    private fun manualMoney(col: LinearLayout, s: SaveFile) {
         col.addView(text("Enter the Transfer Budget shown in game (Club Finances), e.g. 17742000. The game rounds to £1,000, so the app looks for the stored value near that number."))
         val shown = numberInput("Shown in game (£)")
         col.addView(shown)
@@ -147,26 +192,23 @@ class MainActivity : Activity() {
         val newValue = numberInput("New Transfer Budget (£)")
         val apply = button("Apply new budget") {
             val f = budgetField ?: return@button
-            val v = newValue.text.toString().toLongOrNull()
-            if (v == null || v < 0 || v > SaveFile.MAX_MONEY) {
-                toast("Enter 0 - ${money.format(SaveFile.MAX_MONEY)}")
-                return@button
-            }
+            val v = parseMoney(newValue) ?: return@button
             s.setMoney(f, v)
             State.dirty = true
             budgetField = f.copy(value = v)
-            AppLog.info("Transfer Budget at offset ${f.offset}: ${f.value} -> $v")
+            AppLog.info("Transfer Budget (manual) at offset ${f.offset}: ${f.value} -> $v")
             result.text = "Transfer Budget is now £${money.format(v)}. Use \"Save as new file\" to write it."
             updateStatus()
         }
         apply.isEnabled = false
         col.addView(button("Find") {
-            val v = shown.text.toString().toLongOrNull()
+            val v = shown.text.toString().trim().toLongOrNull()
             if (v == null) {
                 toast("Enter the amount shown in game")
                 return@button
             }
             result.text = "Searching…"
+            apply.isEnabled = false
             Thread {
                 val found = try {
                     s.findTransferBudget(v)
@@ -175,14 +217,15 @@ class MainActivity : Activity() {
                     emptyList()
                 }
                 AppLog.info("Find Transfer Budget near $v: ${found.size} match(es) ${found.map { "${it.offset}=${it.value}" }}")
-                runOnUiThread { showFindResult(found, result, apply) }
+                runOnUiThread {
+                    // The user may have opened another save while searching.
+                    if (State.save === s) showFindResult(found, result, apply)
+                }
             }.start()
         })
         col.addView(result)
         col.addView(newValue)
         col.addView(apply)
-        col.addView(text("\nClub balance and Wage Budget: not supported yet (not located in the save)."))
-        return scroll(col)
     }
 
     private fun showFindResult(found: List<SaveFile.MoneyField>, result: TextView, apply: Button) {
@@ -308,6 +351,8 @@ class MainActivity : Activity() {
         col.addView(text("Game date: ${s.gameDate ?: "?"}"))
         col.addView(text("Manager: ${s.managerName ?: "?"}"))
         col.addView(text("Club: ${s.managedClub ?: "?"} ($squad named players)"))
+        col.addView(text("Club record: ${s.club?.let { "${it.name} (index ${it.index}, id ${it.id})" } ?: "not found"}"))
+        col.addView(text("Transfer Budget: ${if (s.clubBudget != null) "found automatically" else "not found automatically (use manual search)"}"))
         col.addView(text("People in database: ${s.personCount}, attribute records: ${s.attrCount}"))
         col.addView(text("Named players in save: ${s.players.size}"))
         col.addView(text("\nFMM Mania ${versionName()} • edits are written only when you tap \"Save as new file\"."))
@@ -402,10 +447,12 @@ class MainActivity : Activity() {
                 AppLog.info("Open $name (${bytes.size} bytes)")
                 val save = SaveFile(bytes)
                 AppLog.info("Parsed: title='${save.title}', persons=${save.personCount}@${save.personBase}, attrs=${save.attrCount}@${save.attrBase}, named players=${save.players.size}")
+                AppLog.info("Club budget: ${save.clubBudgetNote}")
                 runOnUiThread {
                     State.save = save
                     State.fileName = name
                     State.dirty = false
+                    State.manualMoney = false
                     budgetField = null
                     updateStatus()
                     showTab(tab)
@@ -508,6 +555,7 @@ class MainActivity : Activity() {
         var fileName: String = ""
         var dirty = false
         var showAllPlayers = false
+        var manualMoney = false
     }
 
     companion object {
