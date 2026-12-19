@@ -171,14 +171,40 @@ class MainActivity : Activity() {
                 showTab(TAB_MONEY)
             })
         }
-        col.addView(text("\nClub balance and Wage Budget: not supported yet (not located in the save)."))
+        wageSection(col, s)
+        col.addView(text("\nClub balance: FMM 2020 does not show one, so there is nothing to edit."))
         return scroll(col)
     }
 
-    private fun parseMoney(input: EditText): Long? {
+    private fun wageSection(col: LinearLayout, s: SaveFile) {
+        col.addView(header("\nWage Budget"))
+        val wage = s.wageBudget
+        if (wage == null) {
+            col.addView(text("Wage Budget not found in this save. Please send the save and the log."))
+            return
+        }
+        val current = text("Current: £${money.format(s.readMoney(wage.offset))} per week").apply { textSize = 18f }
+        col.addView(current)
+        col.addView(text("The game shows it shortened, e.g. £1,156,545 as £1.15M. Max £${money.format(SaveFile.MAX_WAGE)} per week."))
+        val newValue = numberInput("New Wage Budget per week (£)")
+        col.addView(newValue)
+        col.addView(button("Apply new wage budget") {
+            val v = parseMoney(newValue, SaveFile.MAX_WAGE) ?: return@button
+            val old = s.readMoney(wage.offset)
+            s.setMoney(wage, v, SaveFile.MAX_WAGE)
+            State.dirty = true
+            AppLog.info("Wage Budget at offset ${wage.offset}: $old -> $v per week")
+            current.text = "Current: £${money.format(v)} per week"
+            newValue.setText("")
+            toast("Wage Budget set to £${money.format(v)} per week. Use \"Save as new file\" to write it.")
+            updateStatus()
+        })
+    }
+
+    private fun parseMoney(input: EditText, max: Long = SaveFile.MAX_MONEY): Long? {
         val v = input.text.toString().trim().toLongOrNull()
-        if (v == null || v < 0 || v > SaveFile.MAX_MONEY) {
-            toast("Enter 0 - ${money.format(SaveFile.MAX_MONEY)}")
+        if (v == null || v < 0 || v > max) {
+            toast("Enter 0 - ${money.format(max)}")
             return null
         }
         return v
@@ -472,6 +498,7 @@ class MainActivity : Activity() {
         col.addView(text("Club: ${s.managedClub ?: "?"} ($squad named players)"))
         col.addView(text("Club record: ${s.club?.let { "${it.name} (index ${it.index}, id ${it.id})" } ?: "not found"}"))
         col.addView(text("Transfer Budget: ${if (s.clubBudget != null) "found automatically" else "not found automatically (use manual search)"}"))
+        col.addView(text("Wage Budget: ${s.wageBudget?.let { "£${money.format(s.readMoney(it.offset))} per week" } ?: "not found"}"))
         col.addView(text("People in database: ${s.personCount}, attribute records: ${s.attrCount}"))
         col.addView(text("Named players in save: ${s.players.size}"))
         col.addView(text("\nFMM Mania ${versionName()} • edits are written only when you tap \"Save as new file\"."))
@@ -567,6 +594,7 @@ class MainActivity : Activity() {
                 val save = SaveFile(bytes)
                 AppLog.info("Parsed: title='${save.title}', persons=${save.personCount}@${save.personBase}, attrs=${save.attrCount}@${save.attrBase}, named players=${save.players.size}")
                 AppLog.info("Club budget: ${save.clubBudgetNote}")
+                AppLog.info("Wage budget: ${save.wageBudget?.let { "${it.value} per week at offset ${it.offset}" } ?: "not found"}")
                 runOnUiThread {
                     State.save = save
                     State.fileName = name

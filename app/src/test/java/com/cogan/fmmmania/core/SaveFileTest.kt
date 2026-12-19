@@ -13,6 +13,8 @@ import java.io.File
  *   C.dat  - Transfer Budget changed to 17,742,000 (stored 17,741,576)
  *   S2.dat .. S5.dat - Dubravka edited through the In-Game Editor
  *   B1.dat - a second career (Bournemouth), different database size
+ *   B2.dat - B1 after Adjust Budgets moved everything to wages
+ *            (screenshot: Transfer Budget £0, Wage Budget £3.18M per week)
  *   P1.dat .. P4.dat - S5 with Dubravka's relative attribute bytes changed by FMM Mania
  *                      (probe saves; In-Game Editor screenshots of each, 19 Dec 2026)
  */
@@ -119,6 +121,55 @@ class SaveFileTest {
             assertEquals(name, SaveFile.MAX_MONEY, reread.clubBudget!!.value)
             assertOnlyChanged(original, s.bytes, f.offset until f.offset + 8)
         }
+    }
+
+    /**
+     * Weekly Wage Budget. Screenshots: B1 £1.15M, B2 £3.18M, S5-based uji_A £4.21M.
+     * Adjust Budgets moves money 52:1, which ties A and C together.
+     */
+    @Test
+    fun wageBudgetFoundAutomatically() {
+        val expected = mapOf(
+            "A.dat" to 1_827_987L, "C.dat" to 4_215_187L, "S2.dat" to 4_215_187L, "S3.dat" to 4_215_187L,
+            "S4.dat" to 4_215_187L, "S5.dat" to 4_215_187L, "P1.dat" to 4_215_187L, "P2.dat" to 4_215_187L,
+            "P3.dat" to 4_215_187L, "P4.dat" to 4_215_187L, "B1.dat" to 1_156_545L, "B2.dat" to 3_185_076L,
+        )
+        for ((name, wage) in expected) assertEquals(name, wage, load(name).wageBudget?.value)
+        val a = load("A.dat")
+        val c = load("C.dat")
+        val movedA = a.clubBudget!!.value - c.clubBudget!!.value
+        assertTrue(Math.abs(movedA - (4_215_187L - 1_827_987L) * 52) < 52)
+        val b1 = load("B1.dat")
+        val b2 = load("B2.dat")
+        assertEquals(0L, b2.clubBudget!!.value)
+        assertEquals(b1.club?.index, b2.club?.index)
+        assertTrue(Math.abs(b1.clubBudget!!.value - (3_185_076L - 1_156_545L) * 52) < 52)
+    }
+
+    @Test
+    fun editWageBudgetChangesOnlyThatField() {
+        for (name in listOf("A.dat", "B2.dat")) {
+            val s = load(name)
+            val original = s.bytes.copyOf()
+            val w = s.wageBudget!!
+            s.setMoney(w, SaveFile.MAX_WAGE, SaveFile.MAX_WAGE)
+            val reread = SaveFile(s.bytes.copyOf())
+            assertEquals(name, SaveFile.MAX_WAGE, reread.wageBudget!!.value)
+            assertEquals(name, s.clubBudget!!.value, reread.clubBudget!!.value)
+            assertOnlyChanged(original, s.bytes, w.offset until w.offset + 8)
+            try {
+                s.setMoney(w, SaveFile.MAX_WAGE + 1, SaveFile.MAX_WAGE)
+                org.junit.Assert.fail("accepted a wage above the limit")
+            } catch (e: IllegalArgumentException) {
+            }
+        }
+        val s = load("A.dat")
+        try {
+            s.setMoney(s.clubBudget!!, SaveFile.MAX_MONEY + 1)
+            org.junit.Assert.fail("accepted a budget above the limit")
+        } catch (e: IllegalArgumentException) {
+        }
+        assertEquals(2_147_483_647L, SaveFile.MAX_MONEY)
     }
 
     /** A save cut inside the finance table still opens for attribute editing, without a budget. */

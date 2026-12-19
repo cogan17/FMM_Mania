@@ -12,6 +12,7 @@ Status per 19 Des 2026. Semua temuan dibuktikan dari save asli owner (karier New
 | S2 | `fm_save2` (00.29) | Dubravka diedit lewat In-Game Editor (screenshot sebelum/sesudah) |
 | S3, S4, S5 | `fm_save3`, `fm_save1` (00.39 dst) | Dubravka diedit lagi, tiap kali dengan screenshot profil |
 | B1 | `fm_save2.dat` (19 Des 2026) | Karier lain: Bournemouth, 1 Jul 2019, 43 MB. Screenshot Club Finances: Transfer Budget £105,484,000 |
+| B2 | `fm_save2.dat` (19 Des 2026) | B1 setelah Adjust Budgets: slider penuh ke Wage Budget. Screenshot: Wage Budget £3.18M per week, Transfer Budget £0 |
 | P1–P4 | `probe1–4.dat` (dibuat dari S5, 19 Des 2026) | Byte atribut relatif Dubravka diubah FMM Mania; owner mengirim screenshot In-Game Editor tiap save |
 | E | Screenshot In-Game Editor 9 pemain Newcastle (S5) | Dubravka, Fernández, Lejeune, S. Longstaff, Saivet, Almirón, Darlow, Gayle, Saint-Maximin |
 
@@ -91,9 +92,31 @@ Byte berikut berisi **i8 bertanda**, bukan nilai 1–20. Nilai di layar = basis 
 
 - **Transfer Budget**: i64 (pound, tanpa pecahan) dengan pola di sekitarnya `FF×12, 00 00 00, [Transfer Budget i64], [i64], 00×20, FF×12`. A: 141.876.000; C: 17.741.576 (layar £17,742,000, dibulatkan ke ribuan). Hanya 4 byte ini yang berubah dalam ±4 KB.
 - Pola ini muncul di ±5.900 tempat (tabel keuangan klub), jadi aplikasi meminta angka yang tampil di game lalu mencari nilai dengan selisih ≤ 1.000. Di save A dan C hasilnya tepat satu.
-- i64 setelahnya (63.959.810) belum diketahui artinya; bukan Wage Budget mingguan (£4.21M). Saldo klub dan Wage Budget belum ditemukan.
+- i64 setelahnya (A: 63.959.810, B1: 52.121.346) belum diketahui artinya; tidak berubah saat Adjust Budgets, jadi bukan Wage Budget.
+- **Saldo klub**: Club Finances dan Home FMM 2020 tidak menampilkan saldo (hanya Financial State, Transfer Budget, Wage Budget), jadi tidak dicari.
 
-### Tabel keuangan klub (terbukti di A, C, S2–S5, B1)
+### Wage Budget (terbukti 19 Des 2026)
+
+- **i64 mingguan (pound)** dengan pola `01, FF×60, 00 00 01 00, [Wage Budget i64], F4 01 ×5`. Pola ini muncul tepat sekali di 12 save dari dua karier.
+- Bukti:
+
+| Save | Wage Budget di save | Layar (dipotong, bukan dibulatkan) | Transfer Budget |
+|---|---|---|---|
+| B1 | 1.156.545 | £1.15M per week | 105.483.608 |
+| B2 (B1 + Adjust Budgets, slider penuh ke wage) | 3.185.076 | £3.18M per week | 0 |
+| A | 1.827.987 | – | 141.876.000 |
+| C, S2–S5, P1–P4, uji_A | 4.215.187 | £4.21M per week (uji_A) | 17.741.576 (uji_A: 2.147.483.647) |
+
+- Adjust Budgets memindahkan uang 52 : 1. B1→B2: (3.185.076 − 1.156.545) × 52 = 105.483.612 ≈ Transfer Budget 105.483.608. A→C: (4.215.187 − 1.827.987) × 52 = 124.134.400 ≈ 141.876.000 − 17.741.576 = 124.134.424.
+- Wage Budget tidak dihitung dari Transfer Budget: di uji_A Transfer Budget diubah FMM Mania ke 2.147.483.647, Wage Budget tetap £4.21M.
+
+### Batas uang (diuji owner di HP, 19 Des 2026)
+
+- uji_A: Transfer Budget 2.147.483.647 (i32 maks). Game menampilkan £2,147,484,000 / £2.14B dan berjalan normal sampai 11 Jul 2019. Batas aplikasi: 2.147.483.647.
+- Angka di atas i32 (uji_B, 5 miliar) belum diuji.
+- Wage Budget dibatasi £40.000.000 per minggu (× 52 tetap di bawah batas i32), belum diuji di HP.
+
+### Tabel keuangan klub (terbukti di A, C, S2–S5, B1, B2)
 
 Sel-sel di atas ternyata satu tabel: **satu entri per klub, urut sesuai nomor indeks klub**. Dengan ini Transfer Budget klub sendiri ditemukan tanpa mengetik angka.
 

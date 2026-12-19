@@ -40,6 +40,8 @@ class SaveFile(val bytes: ByteArray) {
     val clubBudget: MoneyField?
     /** Why [clubBudget] is null, or how it was found; written to the app log. */
     val clubBudgetNote: String
+    /** Weekly Wage Budget of the managed club (null if not found). */
+    val wageBudget: MoneyField?
 
     init {
         require(bytes.size > 0x200) { "File too small to be an FMM 2020 save" }
@@ -83,6 +85,36 @@ class SaveFile(val bytes: ByteArray) {
             null
         }
         clubBudgetNote = note
+        wageBudget = try {
+            findWageBudget()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Finds the managed club's weekly Wage Budget: 01, 60 x FF, 00 00 01 00, then the i64 value.
+     * Returns null unless the layout occurs exactly once and the value is plausible.
+     */
+    fun findWageBudget(): MoneyField? {
+        val hits = ArrayList<MoneyField>()
+        val ff = 0xFF.toByte()
+        val last = bytes.size - (WAGE_PREFIX + 8)
+        var i = 1
+        while (i <= last) {
+            // test a middle byte of the FF run first so most positions are rejected quickly
+            if (bytes[i + 30] == ff && bytes[i] == ff && bytes[i - 1] == 1.toByte() && isFF(i, 60) &&
+                bytes[i + 60] == 0.toByte() && bytes[i + 61] == 0.toByte() &&
+                bytes[i + 62] == 1.toByte() && bytes[i + 63] == 0.toByte()
+            ) {
+                val off = i + 64
+                val v = i64(off)
+                if (v in 0..Int.MAX_VALUE.toLong()) hits.add(MoneyField(off, v))
+                if (hits.size > 1) return null
+            }
+            i++
+        }
+        return hits.singleOrNull()
     }
 
     // ---------------------------------------------------------------- clubs
@@ -286,8 +318,8 @@ class SaveFile(val bytes: ByteArray) {
         return out
     }
 
-    fun setMoney(field: MoneyField, value: Long) {
-        require(value in 0..MAX_MONEY) { "Amount must be 0 - $MAX_MONEY" }
+    fun setMoney(field: MoneyField, value: Long, max: Long = MAX_MONEY) {
+        require(value in 0..max) { "Amount must be 0 - $max" }
         putI64(field.offset, value)
     }
 
@@ -404,7 +436,11 @@ class SaveFile(val bytes: ByteArray) {
     companion object {
         const val PERSON_STRIDE = 90
         const val ATTR_STRIDE = 78
-        const val MAX_MONEY = 2_000_000_000L
+        /** Largest Transfer Budget; tested in game (uji_A, 19 Dec 2026). */
+        const val MAX_MONEY = 2_147_483_647L
+        /** Largest weekly Wage Budget: x 52 weeks stays below [MAX_MONEY]. */
+        const val MAX_WAGE = 40_000_000L
+        private const val WAGE_PREFIX = 64
         /** Range used for relative attributes; the game itself writes values from -120 to 55. */
         const val RAW_MIN = -120
         const val RAW_MAX = 120
