@@ -29,6 +29,11 @@ class SaveFileTest {
     fun readsTitleAndTables() {
         val s = load("C.dat")
         assertEquals("1/7/19 - Reza Cogan (Newcastle)", s.title)
+        assertEquals("Newcastle", s.managedClub)
+        assertEquals("Reza Cogan", s.managerName)
+        assertEquals("1/7/19", s.gameDate)
+        // later saves carry a '~' after the title
+        assertEquals("Newcastle", load("S5.dat").managedClub)
         assertTrue(s.personCount > 10000)
         assertTrue(s.attrCount > 10000)
         val newcastle = s.players.filter { it.club == "Newcastle" }
