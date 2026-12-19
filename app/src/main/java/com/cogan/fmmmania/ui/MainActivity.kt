@@ -68,10 +68,13 @@ class MainActivity : Activity() {
         root.addView(fileRow)
 
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tabButtons = listOf("Club", "Players", "Log").mapIndexed { i, name ->
-            button(name) { showTab(i) }.also { tabs.addView(it, weightParams()) }
+        tabButtons = TABS.mapIndexed { i, name ->
+            button(name) { showTab(i) }.also { tabs.addView(it) }
         }
-        root.addView(tabs)
+        root.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(tabs)
+        })
 
         content = FrameHolder(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -82,11 +85,15 @@ class MainActivity : Activity() {
 
     private fun showTab(i: Int) {
         tab = i
-        tabButtons.forEachIndexed { k, b -> b.alpha = if (k == i) 1f else 0.6f }
+        tabButtons.forEachIndexed { k, b ->
+            b.alpha = if (k == i) 1f else 0.55f
+            b.setTypeface(null, if (k == i) Typeface.BOLD else Typeface.NORMAL)
+        }
         content.set(
             when (i) {
-                0 -> clubTab()
-                1 -> playersTab()
+                TAB_MONEY -> clubTab()
+                TAB_PLAYERS -> playersTab()
+                TAB_INFO -> infoTab()
                 else -> logTab()
             }
         )
@@ -98,7 +105,7 @@ class MainActivity : Activity() {
             "No save loaded. Copy fm_save*.dat out of the FMM folder, open it here, save as a new file, copy it back."
         } else {
             val edited = if (State.dirty) " • unsaved changes" else ""
-            "${State.fileName}: ${s.title} • ${s.players.size} named players$edited"
+            "${State.fileName} • ${s.managedClub ?: "?"}$edited"
         }
     }
 
@@ -111,7 +118,7 @@ class MainActivity : Activity() {
             col.addView(text("Open a save first."))
             return scroll(col)
         }
-        col.addView(header("Transfer Budget"))
+        col.addView(header("Transfer Budget • ${s.managedClub ?: ""}"))
         col.addView(text("Enter the Transfer Budget shown in game (Club Finances), e.g. 17742000. The game rounds to £1,000, so the app looks for the stored value near that number."))
         val shown = numberInput("Shown in game (£)")
         col.addView(shown)
@@ -176,8 +183,14 @@ class MainActivity : Activity() {
         }
         val search = EditText(this).apply { hint = "Search name or club" }
         col.addView(search)
+        val myClub = s.managedClub
+        val toggle = button(if (State.showAllPlayers || myClub == null) "Showing: all players (tap for ${myClub ?: "my club"})" else "Showing: $myClub squad (tap for all)") {
+            State.showAllPlayers = !State.showAllPlayers
+            showTab(TAB_PLAYERS)
+        }
+        if (myClub != null) col.addView(toggle)
         val list = ListView(this)
-        val items = s.players
+        val items = if (State.showAllPlayers || myClub == null) s.players else s.players.filter { it.club == myClub }
         fun label(p: SaveFile.Player) = "${p.name}  •  ${p.club}  •  CA ${s.currentAbility(p)}"
         val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items.map(::label).toMutableList())
         var shownItems = items
@@ -195,7 +208,7 @@ class MainActivity : Activity() {
             }
         })
         list.setOnItemClickListener { _, _, pos, _ -> editPlayer(shownItems[pos]) }
-        col.addView(text("Only players named in the save's name cache are listed (your squad and people in recent news)."))
+        if (State.showAllPlayers || myClub == null) col.addView(text("All players named in the save (your squad and people in recent news)."))
         col.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         return col
     }
@@ -239,11 +252,33 @@ class MainActivity : Activity() {
                     AppLog.info("Edit ${p.name} (attr #${p.attrIndex}): ${changes.joinToString()}")
                     toast("Changed: ${changes.joinToString()}")
                     updateStatus()
-                    showTab(1)
+                    showTab(TAB_PLAYERS)
                 }
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    // ------------------------------------------------------------------ save info
+
+    private fun infoTab(): View {
+        val col = column()
+        val s = State.save
+        if (s == null) {
+            col.addView(text("Open a save first."))
+            return scroll(col)
+        }
+        val squad = s.managedClub?.let { c -> s.players.count { it.club == c } } ?: 0
+        col.addView(header("Save"))
+        col.addView(text("File: ${State.fileName} (${money.format(s.bytes.size)} bytes)"))
+        col.addView(text("Title: ${s.title}"))
+        col.addView(text("Game date: ${s.gameDate ?: "?"}"))
+        col.addView(text("Manager: ${s.managerName ?: "?"}"))
+        col.addView(text("Club: ${s.managedClub ?: "?"} ($squad named players)"))
+        col.addView(text("People in database: ${s.personCount}, attribute records: ${s.attrCount}"))
+        col.addView(text("Named players in save: ${s.players.size}"))
+        col.addView(text("\nFMM Mania ${versionName()} • edits are written only when you tap \"Save as new file\"."))
+        return scroll(col)
     }
 
     // ------------------------------------------------------------------ log
@@ -251,7 +286,7 @@ class MainActivity : Activity() {
     private fun logTab(): View {
         val col = column()
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(button("Refresh") { showTab(2) }, weightParams())
+        row.addView(button("Refresh") { showTab(TAB_LOG) }, weightParams())
         row.addView(button("Copy") {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("FMM Mania log", AppLog.read()))
@@ -265,7 +300,7 @@ class MainActivity : Activity() {
             }
             startActivity(Intent.createChooser(i, "Share log"))
         }, weightParams())
-        row.addView(button("Clear") { AppLog.clear(); showTab(2) }, weightParams())
+        row.addView(button("Clear") { AppLog.clear(); showTab(TAB_LOG) }, weightParams())
         col.addView(row)
         val log = AppLog.read().ifEmpty { "(empty)" }
         col.addView(scroll(TextView(this).apply {
@@ -414,9 +449,15 @@ class MainActivity : Activity() {
         var save: SaveFile? = null
         var fileName: String = ""
         var dirty = false
+        var showAllPlayers = false
     }
 
     companion object {
+        private val TABS = listOf("Club Money", "Players", "Save Info", "Log")
+        private const val TAB_MONEY = 0
+        private const val TAB_PLAYERS = 1
+        private const val TAB_INFO = 2
+        private const val TAB_LOG = 3
         private const val REQ_OPEN = 1
         private const val REQ_SAVE = 2
     }

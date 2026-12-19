@@ -38,8 +38,10 @@ Repo **`cogan17/FMM_Mania`** berisi **FMM Mania**: aplikasi Android (APK) buatan
 ## Rancangan APK (disetujui owner, 18 Des 2026)
 
 - **Buka save** lewat pemilih file Android (Storage Access Framework, `ACTION_OPEN_DOCUMENT`). Di Android 11+ aplikasi lain tidak bisa membaca `Android/data` milik FMM tanpa root, jadi alur pengguna: salin save keluar (PC / file manager) → edit di FMM Mania → salin kembali.
-- **Tab Klub**: saldo, Transfer Budget.
-- **Tab Pemain**: daftar pemain klub + cari nama; tap pemain → semua atribut bisa diubah 1–20.
+- **Tampilan bertab** (permintaan owner, 19 Des 2026): tiap fitur punya tab sendiri, misalnya tab Uang Klub, tab Atribut Pemain, tab Info Save, tab Log. Fitur baru = tab baru bila tidak cocok di tab yang ada.
+- **Tab Uang Klub**: saldo, Transfer Budget. Target owner: cukup buka save, klub terdeteksi otomatis, uang langsung bisa diganti tanpa mengetik angka lama.
+- **Tab Pemain**: daftar pemain klub sendiri (otomatis dari judul save) + cari nama; tap pemain → atribut bisa diubah 1–20.
+- **Tab Log**: log aplikasi (apa yang dibuka/diubah/disimpan, error, crash), bisa disalin/dibagikan untuk lapor bug.
 - **Simpan** sebagai file baru (`ACTION_CREATE_DOCUMENT`) dan file asli tidak pernah ditimpa; versi aplikasi tampil di layar.
 - Bahasa: Kotlin, UI sederhana (Jetpack Compose atau View biasa), minSdk 24, tanpa izin berbahaya (tidak perlu `MANAGE_EXTERNAL_STORAGE`), tanpa internet.
 
@@ -53,7 +55,7 @@ Repo **`cogan17/FMM_Mania`** berisi **FMM Mania**: aplikasi Android (APK) buatan
 
 ## Versi
 
-- **Setiap pembaruan naik satu versi**: `0.1` → `0.2` → … → `0.10` → `1.0` → … Angka kedua maksimal 10.
+- **Setiap pembaruan naik satu versi** (aturan owner, 19 Des 2026): `0.0` → `0.1` → `0.2` → … → `0.10`, lalu `1.00` dan seterusnya. Angka kedua maksimal 10; setelah `x.10` naik ke angka depan berikutnya. Rilis pertama yang sudah keluar adalah `0.1`.
 - Versi ditulis di `versionName` (`app/build.gradle(.kts)`), `versionCode` naik 1 setiap rilis, catatan rilis `rilis/FMM_Mania-v<versi>.md`, dan tag `FMM_Mania-v<versi>`.
 - Satu pembaruan = satu versi = satu rilis. Rilis lama tidak dihapus atau ditimpa.
 

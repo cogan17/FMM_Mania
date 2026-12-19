@@ -18,6 +18,13 @@ package com.cogan.fmmmania.core
 class SaveFile(val bytes: ByteArray) {
 
     val title: String
+    var gameDate: String? = null
+        private set
+    var managerName: String? = null
+        private set
+    /** Club name from the save title, e.g. "Newcastle"; matches the club names in the name cache. */
+    var managedClub: String? = null
+        private set
     val personBase: Int
     val personCount: Int
     val attrBase: Int
@@ -26,7 +33,14 @@ class SaveFile(val bytes: ByteArray) {
 
     init {
         require(bytes.size > 0x200) { "File too small to be an FMM 2020 save" }
-        title = readCString(0, 0xF8)
+        val rawTitle = readCString(0, 0xF8)
+        // Byte 31 is sometimes '~' after the closing parenthesis; keep the title up to ')'.
+        title = rawTitle.lastIndexOf(')').let { if (it >= 0) rawTitle.substring(0, it + 1) else rawTitle }
+        TITLE.matchEntire(title)?.let {
+            gameDate = it.groupValues[1]
+            managerName = it.groupValues[2]
+            managedClub = it.groupValues[3]
+        }
         val namesEnd = skipNamesTable()
         personBase = findSequentialTable(namesEnd, PERSON_STRIDE, firstIndex = 1)
             ?: throw FormatException("Person table not found")
@@ -215,5 +229,6 @@ class SaveFile(val bytes: ByteArray) {
         const val PERSON_STRIDE = 90
         const val ATTR_STRIDE = 78
         const val MAX_MONEY = 2_000_000_000L
+        private val TITLE = Regex("""(\S+) - (.+) \((.+)\)""")
     }
 }
