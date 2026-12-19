@@ -73,6 +73,18 @@ Repo **`cogan17/FMM_Mania`** berisi **FMM Mania**: aplikasi Android (APK) buatan
 2. Uji ulang terhadap save B dan C: editor harus membaca angka yang sama dengan yang dicatat owner.
 3. Bila owner melapor bug: minta screenshot + file save yang bermasalah dalam **satu** permintaan.
 
+## Cek bug sebelum rilis (permintaan owner, 19 Des 2026)
+
+Tujuan: bug sekecil mungkin supaya owner tidak perlu update berulang. Sebelum PR di-merge dan rilis dijalankan, **semua** langkah ini wajib dikerjakan:
+
+1. **Tinjau ulang minimal dua kali** seluruh kode yang berubah, plus kode lain yang memanggil atau dipanggil olehnya. Cari crash (null, indeks di luar batas, thread UI), data salah tulis, dan teks yang terpotong.
+2. **Uji otomatis** (`testDebugUnitTest`) lulus terhadap semua save asli di scratchpad (`FMM_SAVES`), tanpa ada yang di-skip. Fitur atau perbaikan baru = uji baru.
+3. **Build** `assembleDebug` dan `assembleRelease` lolos, `lintDebug` tanpa error. Warning baru diperiksa satu per satu.
+4. **Kasus pinggir**: file bukan save, file kosong/terpotong, batal memilih file, input kosong/minus/terlalu besar, perubahan belum disimpan lalu buka file lain, rotasi layar, layar kecil.
+5. **Tampilan**: periksa padding/inset untuk Android 7 sampai 15 (Android 15 menggambar edge-to-edge), tab dan tombol tidak terpotong. Bila tidak bisa dicek di emulator atau HP, tulis jujur di PR dan catatan rilis.
+6. **Gabungkan** beberapa perbaikan kecil dalam satu rilis daripada banyak rilis berturut-turut. Pengecualian: bug yang bisa merusak save dirilis secepatnya.
+7. Bila owner melapor bug, cari juga bug sejenis di bagian lain sebelum merilis perbaikan.
+
 ## Checkpoint
 
 - Bila owner menulis **checkpoint**: hentikan semua pekerjaan, simpan keadaan terakhir ke `CHECKPOINT.md` (yang berjalan, selesai, tertunda, langkah berikutnya), commit dan push. Sesi berikutnya mulai dari `CHECKPOINT.md`.

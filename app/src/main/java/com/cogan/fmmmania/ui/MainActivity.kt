@@ -11,6 +11,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -62,7 +63,9 @@ class MainActivity : Activity() {
             val pad = dp(12)
             if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+                // The on-screen keyboard also overlaps edge-to-edge apps; keep inputs above it.
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + maxOf(bars.bottom, ime.bottom))
             } else {
                 @Suppress("DEPRECATION")
                 v.setPadding(
@@ -163,31 +166,43 @@ class MainActivity : Activity() {
                 toast("Enter the amount shown in game")
                 return@button
             }
-            val found = s.findTransferBudget(v)
-            AppLog.info("Find Transfer Budget near $v: ${found.size} match(es) ${found.map { "${it.offset}=${it.value}" }}")
-            when (found.size) {
-                0 -> {
-                    budgetField = null
-                    apply.isEnabled = false
-                    result.text = "Not found. Check the number on the Club Finances screen."
+            result.text = "Searching…"
+            Thread {
+                val found = try {
+                    s.findTransferBudget(v)
+                } catch (e: Throwable) {
+                    AppLog.error("Find Transfer Budget failed", e)
+                    emptyList()
                 }
-                1 -> {
-                    budgetField = found[0]
-                    apply.isEnabled = true
-                    result.text = "Found: £${money.format(found[0].value)} (exact stored value)."
-                }
-                else -> {
-                    budgetField = null
-                    apply.isEnabled = false
-                    result.text = "${found.size} matches, cannot tell which one is your club. Please report this with the log."
-                }
-            }
+                AppLog.info("Find Transfer Budget near $v: ${found.size} match(es) ${found.map { "${it.offset}=${it.value}" }}")
+                runOnUiThread { showFindResult(found, result, apply) }
+            }.start()
         })
         col.addView(result)
         col.addView(newValue)
         col.addView(apply)
         col.addView(text("\nClub balance and Wage Budget: not supported yet (not located in the save)."))
         return scroll(col)
+    }
+
+    private fun showFindResult(found: List<SaveFile.MoneyField>, result: TextView, apply: Button) {
+        when (found.size) {
+            0 -> {
+                budgetField = null
+                apply.isEnabled = false
+                result.text = "Not found. Check the number on the Club Finances screen."
+            }
+            1 -> {
+                budgetField = found[0]
+                apply.isEnabled = true
+                result.text = "Found: £${money.format(found[0].value)} (exact stored value)."
+            }
+            else -> {
+                budgetField = null
+                apply.isEnabled = false
+                result.text = "${found.size} matches, cannot tell which one is your club. Please report this with the log."
+            }
+        }
     }
 
     // ------------------------------------------------------------------ players
@@ -333,6 +348,19 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ files
 
     private fun openSave() {
+        if (State.dirty) {
+            AlertDialog.Builder(this)
+                .setTitle("Unsaved changes")
+                .setMessage("Changes to ${State.fileName} have not been saved. Open another save anyway?")
+                .setPositiveButton("Open anyway") { _, _ -> pickSave() }
+                .setNegativeButton("Cancel", null)
+                .show()
+        } else {
+            pickSave()
+        }
+    }
+
+    private fun pickSave() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
@@ -367,7 +395,7 @@ class MainActivity : Activity() {
 
     private fun load(uri: Uri) {
         status.text = "Loading…"
-        val name = uri.lastPathSegment?.substringAfterLast('/') ?: "save"
+        val name = displayName(uri)
         Thread {
             try {
                 val bytes = contentResolver.openInputStream(uri)!!.use { it.readBytes() }
@@ -411,6 +439,18 @@ class MainActivity : Activity() {
     }
 
     // ------------------------------------------------------------------ helpers
+
+    /** File name as shown by the file picker (document URIs often end in an id, not the name). */
+    private fun displayName(uri: Uri): String {
+        try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { return it }
+            }
+        } catch (e: Exception) {
+            AppLog.error("Cannot read file name for $uri", e)
+        }
+        return uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "save"
+    }
 
     private fun versionName(): String = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "?"

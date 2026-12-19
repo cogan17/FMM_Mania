@@ -125,6 +125,7 @@ class SaveFile(val bytes: ByteArray) {
         if (count <= 0 || count > 1_000_000) throw FormatException("Bad name table count $count")
         var p = 0x127
         repeat(count) {
+            if (p + 4 > bytes.size) throw FormatException("Name table runs past end of file")
             val n = u32(p)
             if (n < 0 || n > 1000 || p + 4 + n > bytes.size) throw FormatException("Bad name table entry at $p")
             p += 4 + n
@@ -133,7 +134,7 @@ class SaveFile(val bytes: ByteArray) {
     }
 
     private fun findSequentialTable(from: Int, stride: Int, firstIndex: Int): Int? {
-        val end = minOf(from + 65536, bytes.size - stride * 3)
+        val end = minOf(from + 65536, bytes.size - stride * 3 - 4)
         for (o in from until end) {
             if (u32(o) == firstIndex && u32(o + stride) == firstIndex + 1 && u32(o + 2 * stride) == firstIndex + 2 &&
                 u32(o + 3 * stride) == firstIndex + 3
