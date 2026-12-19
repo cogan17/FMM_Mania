@@ -9,12 +9,14 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -53,6 +55,22 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        // Android 15 draws apps edge-to-edge (behind the status and navigation bars) when
+        // targetSdk is 35. Pad the content by the system bar insets so nothing is hidden.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val pad = dp(12)
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(
+                    pad + insets.systemWindowInsetLeft, pad + insets.systemWindowInsetTop,
+                    pad + insets.systemWindowInsetRight, pad + insets.systemWindowInsetBottom,
+                )
+            }
+            insets
         }
         root.addView(TextView(this).apply {
             text = "FMM Mania v${versionName()} (Pre-Release)"
